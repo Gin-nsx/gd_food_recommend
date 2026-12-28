@@ -111,6 +111,12 @@
         border-left-color: rgba(47, 107, 87, .5);
     }
     .food-card .why-chip.support .sim { color: var(--jade); border-color: rgba(47,107,87,.2); }
+    .food-card .why-chip.pref {
+        color: var(--brand);
+        background: var(--brand-soft);
+        border-left-color: rgba(162, 58, 37, .5);
+    }
+    .food-card .why-chip.pref .sim { color: var(--brand); border-color: rgba(162,58,37,.2); }
 
     /* 分批展示：超出首屏的卡片先藏起来，点「加载更多」再放出 */
     .food-card.is-hidden { display: none !important; }
@@ -163,12 +169,27 @@
     <h1>猜你喜欢</h1>
     <p class="sub">
         {% if is_cold_start %}
-            新用户口碑推荐 —— 按加权评分挑出全站口碑最好的菜；给美食评分后，解锁专属个性化推荐。
+            {% if prefs and (prefs.cuisines or prefs.tastes) %}
+                已根据你选择的菜系与口味，在口碑榜的基础上优先推荐；给美食评分后，还会解锁更懂你的个性化推荐。
+            {% else %}
+                新用户口碑推荐 —— 按加权评分挑出全站口碑最好的菜；给美食评分后，解锁专属个性化推荐。
+            {% endif %}
         {% else %}
-            根据你评过分的菜推断口味，挑出你最可能喜欢的其他菜（算法：Item-CF）。
+            根据你评过分的菜推断口味，融合「用户协同 + 物品协同」两路结果（算法：Hybrid，User-CF 权重 0.2），并按你设置的菜系与口味偏好微调排序。
         {% endif %}
     </p>
 </div>
+
+{% if prefs and (prefs.cuisines or prefs.tastes) %}
+<div class="taste-bar">
+    <span class="t-label">偏好</span>
+    {% for c in prefs.cuisines %}<span class="taste-tag">{{ c }}</span>{% endfor %}
+    {% for t in prefs.tastes %}<span class="taste-tag">{{ t }}</span>{% endfor %}
+    <span class="t-item" style="color:var(--ink-4);font-size:12px;">
+        已用于推荐排序，可在 <a href="{{ url_for('user.user_dashboard') }}" style="color:var(--brand);">个人中心</a> 修改
+    </span>
+</div>
+{% endif %}
 
 {% if not is_cold_start and taste %}
 <div class="taste-bar">
@@ -210,9 +231,12 @@
                 {% endif %}
             </div>
             <div class="food-merchant">店家 · <span>{{ food.merchant_name or '未知商家' }}</span></div>
-            {% if food.reasons or food.support %}
+            {% if food.reasons or food.support or food.pref_note %}
             <div class="why">
                 <div class="why-title">为什么推荐它</div>
+                {% if food.pref_note %}
+                <span class="why-chip pref"><span class="txt">{{ food.pref_note }}</span><span class="sim">偏好</span></span>
+                {% endif %}
                 {% for r in food.reasons %}
                 <span class="why-chip"><span class="txt">{{ r.text }}</span><span class="sim">{{ r.short }}</span></span>
                 {% endfor %}

@@ -101,6 +101,25 @@
     .role-hint { font-size: 11.5px; color: var(--ink-4); margin-top: 6px; line-height: 1.6; }
     .hidden { display: none !important; }
 
+    /* ===== 口味偏好（注册时选填） ===== */
+    .pref-field { margin-top: 4px; }
+    .pref-field .opt { font-weight: 400; color: var(--ink-4); font-size: 11.5px; margin-left: 4px; }
+    .chip-title { font-size: 11.5px; color: var(--ink-3); margin: 8px 0 6px; letter-spacing: .04em; }
+    .chip-group { display: flex; flex-wrap: wrap; gap: 6px; }
+    .chip { position: relative; cursor: pointer; }
+    .chip input { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; }
+    .chip span {
+        display: inline-block; padding: 4px 11px; border-radius: 99px;
+        border: 1px solid var(--line-2); background: var(--surface);
+        font-size: 12px; color: var(--ink-2); transition: all .18s var(--ease);
+        line-height: 1.5;
+    }
+    .chip:hover span { border-color: var(--brand); color: var(--brand); }
+    .chip input:checked + span {
+        background: var(--brand-soft); border-color: var(--brand); color: var(--brand); font-weight: 500;
+    }
+    .chip input:focus-visible + span { outline: 2px solid var(--brand); outline-offset: 1px; }
+
     .auth-panel .btn-block { margin-top: 14px; height: 46px; font-size: 15px; letter-spacing: .12em; }
 
     .auth-foot {
@@ -162,6 +181,23 @@
                 <div class="role-hint">选择「商家」后，需管理员审核通过才能上传美食。</div>
             </div>
 
+            <div id="prefFields" class="field pref-field">
+                <label>口味偏好 <span class="opt">选填，可多选，最多各 3 个 · 用于首次推荐</span></label>
+                <div class="chip-title">喜欢的菜系</div>
+                <div class="chip-group">
+                    {% for c in cuisines %}
+                    <label class="chip"><input type="checkbox" name="pref_cuisines" value="{{ c }}"><span>{{ c }}</span></label>
+                    {% endfor %}
+                </div>
+                <div class="chip-title">喜欢的口味</div>
+                <div class="chip-group">
+                    {% for t in taste_tags %}
+                    <label class="chip"><input type="checkbox" name="pref_tastes" value="{{ t }}"><span>{{ t }}</span></label>
+                    {% endfor %}
+                </div>
+                <div class="role-hint">不选也没关系，注册后可在「个人中心 → 饮食偏好」随时补充。</div>
+            </div>
+
             <div id="addressField" class="field hidden">
                 <label for="reg-address">店铺地址</label>
                 <input type="text" id="reg-address" name="merchant_address" placeholder="请输入店铺地址">
@@ -179,12 +215,20 @@
 
 <script>
     document.getElementById('roleSelect').addEventListener('change', function() {
-        var addrField = document.getElementById('addressField');
-        if (this.value === 'merchant') {
-            addrField.classList.remove('hidden');
-        } else {
-            addrField.classList.add('hidden');
-        }
+        var isMerchant = this.value === 'merchant';
+        document.getElementById('addressField').classList.toggle('hidden', !isMerchant);
+        document.getElementById('prefFields').classList.toggle('hidden', isMerchant);
+    });
+
+    // 每组最多选 3 个，超出时取消当前勾选并提示
+    document.querySelectorAll('#prefFields .chip-group').forEach(function (group) {
+        group.addEventListener('change', function (e) {
+            var checked = group.querySelectorAll('input:checked');
+            if (checked.length > 3) {
+                e.target.checked = false;
+                e.target.blur();
+            }
+        });
     });
 </script>
 

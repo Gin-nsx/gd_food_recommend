@@ -1,6 +1,7 @@
 # 注册/登录路由
 from flask import Blueprint, render_template, request, redirect, url_for, session, flash
 from models.user import find_user_by_username, create_user, check_password
+from utils.prefs import CUISINES, TASTE_TAGS, normalize_cuisines, normalize_tastes
 from utils.security import (
     client_key,
     clear_failures,
@@ -25,7 +26,7 @@ def _safe_next(target):
 @auth_bp.route('/register', methods=['GET'])
 def register_page():
     """显示注册页面"""
-    return render_template('register.html')
+    return render_template('register.html', cuisines=CUISINES, taste_tags=TASTE_TAGS)
 
 
 # ========== 处理注册提交 ==========
@@ -57,9 +58,19 @@ def register():
         flash('❌ 用户名已存在，请换一个')
         return redirect(url_for('auth.register_page'))
 
-    # 4. 创建用户
+    # 4. 正向口味偏好（仅普通用户；可选填，非法值自动忽略）
+    pref_cuisines = ''
+    pref_tastes = ''
+    if role == 'user':
+        raw_cuisines = request.form.getlist('pref_cuisines') or request.form.get('pref_cuisines')
+        raw_tastes = request.form.getlist('pref_tastes') or request.form.get('pref_tastes')
+        pref_cuisines = normalize_cuisines(raw_cuisines)
+        pref_tastes = normalize_tastes(raw_tastes)
+
+    # 5. 创建用户
     try:
-        create_user(username, password, role, merchant_address or None)
+        create_user(username, password, role, merchant_address or None,
+                    pref_cuisines=pref_cuisines, pref_tastes=pref_tastes)
         if role == 'merchant':
             flash('✅ 注册成功！商家账号需管理员审核通过后才能上传美食')
         else:

@@ -208,6 +208,28 @@
     }
     .pref-message { font-size: 13px; }
 
+    /* 正向口味偏好：菜系 / 口味标签 */
+    .pref-block { margin-bottom: 18px; }
+    .pref-label {
+        font-size: 12.5px; font-weight: 600; color: var(--ink-2);
+        letter-spacing: .04em; margin-bottom: 8px;
+    }
+    .pref-label small { font-weight: 400; color: var(--ink-4); font-size: 11.5px; margin-left: 6px; }
+    .pref-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+    .pchip { position: relative; cursor: pointer; }
+    .pchip input { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; }
+    .pchip span {
+        display: inline-block; padding: 4px 12px; border-radius: 99px;
+        border: 1px solid var(--line-2); background: var(--surface);
+        font-size: 12.5px; color: var(--ink-2); transition: all .18s var(--ease);
+        line-height: 1.5;
+    }
+    .pchip:hover span { border-color: var(--brand); color: var(--brand); }
+    .pchip input:checked + span {
+        background: var(--brand-soft); border-color: var(--brand); color: var(--brand); font-weight: 500;
+    }
+    .pchip input:focus-visible + span { outline: 2px solid var(--brand); outline-offset: 1px; }
+
     /* ===== 修改密码（折叠） ===== */
     .pwd-form {
         display: none;
@@ -341,11 +363,34 @@
     <div class="card-head">
         <div>
             <h3>饮食偏好</h3>
-            <p class="card-sub">含过敏原 / 忌口的美食会在首页标出提醒，也可以选择直接隐藏。</p>
+            <p class="card-sub">选喜欢的菜系与口味，让推荐和冷启动更懂你；过敏与忌口继续为饮食安全兜底。</p>
         </div>
     </div>
 
     <form id="prefForm">
+        <div class="pref-block">
+            <div class="pref-label">喜欢的菜系 <small>最多选 3 个</small></div>
+            <div class="pref-chips" id="cuisineChips">
+                {% for c in cuisines %}
+                <label class="pchip">
+                    <input type="checkbox" value="{{ c }}" {% if c in user_cuisines %}checked{% endif %}>
+                    <span>{{ c }}</span>
+                </label>
+                {% endfor %}
+            </div>
+        </div>
+        <div class="pref-block">
+            <div class="pref-label">喜欢的口味 <small>最多选 3 个</small></div>
+            <div class="pref-chips" id="tasteChips">
+                {% for t in taste_tags %}
+                <label class="pchip">
+                    <input type="checkbox" value="{{ t }}" {% if t in user_tastes %}checked{% endif %}>
+                    <span>{{ t }}</span>
+                </label>
+                {% endfor %}
+            </div>
+        </div>
+
         <div class="pref-grid">
             <div class="field">
                 <label for="allergyInput">过敏食材</label>
@@ -435,6 +480,10 @@
         var taboo = document.getElementById('tabooInput').value.trim();
         var hideRisk = document.getElementById('hideRiskInput').checked ? 1 : 0;
         var msg = document.getElementById('prefMessage');
+        var cuisines = [];
+        var tastes = [];
+        document.querySelectorAll('#cuisineChips input:checked').forEach(function (el) { cuisines.push(el.value); });
+        document.querySelectorAll('#tasteChips input:checked').forEach(function (el) { tastes.push(el.value); });
 
         fetch('{{ url_for("user.update_preferences") }}', {
             method: 'POST',
@@ -442,6 +491,8 @@
             body: 'allergy=' + encodeURIComponent(allergy)
                 + '&taboo=' + encodeURIComponent(taboo)
                 + '&hide_risk=' + hideRisk
+                + '&pref_cuisines=' + encodeURIComponent(cuisines.join(','))
+                + '&pref_tastes=' + encodeURIComponent(tastes.join(','))
         })
         .then(function (res) { return res.json(); })
         .then(function (data) {
@@ -454,6 +505,22 @@
         })
         .catch(function () {
             msg.innerHTML = '<span style="color:var(--danger);">网络异常，请稍后重试</span>';
+        });
+    });
+
+    // 每组最多选 3 个
+    ['cuisineChips', 'tasteChips'].forEach(function (id) {
+        var box = document.getElementById(id);
+        if (!box) return;
+        box.addEventListener('change', function (e) {
+            if (box.querySelectorAll('input:checked').length > 3) {
+                e.target.checked = false;
+                var msg = document.getElementById('prefMessage');
+                if (msg) {
+                    msg.innerHTML = '<span style="color:var(--danger);">最多选 3 个</span>';
+                    setTimeout(function () { msg.innerHTML = ''; }, 2000);
+                }
+            }
         });
     });
 

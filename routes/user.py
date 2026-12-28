@@ -2,6 +2,8 @@ from flask import Blueprint, render_template, session, flash, redirect, url_for,
 import pymysql
 from werkzeug.security import check_password_hash, generate_password_hash
 from utils.db import get_db_connection
+from utils.prefs import (CUISINES, TASTE_TAGS, normalize_cuisines,
+                         normalize_tastes, parse_csv)
 
 user_bp = Blueprint('user', __name__)
 
@@ -22,7 +24,8 @@ def user_dashboard():
     # 查询用户信息
     cursor.execute("""
         SELECT id, username, role, is_active, merchant_status, merchant_address,
-               merchant_name, allergy, taboo, hide_risk, created_at
+               merchant_name, allergy, taboo, hide_risk,
+               pref_cuisines, pref_tastes, created_at
         FROM users WHERE id = %s
     """, (user_id,))
     user = cursor.fetchone()
@@ -49,6 +52,9 @@ def user_dashboard():
     cursor.close()
     conn.close()
 
+    user_cuisines = parse_csv(user.get('pref_cuisines'))
+    user_tastes = parse_csv(user.get('pref_tastes'))
+
     return render_template('user_dashboard.html',
                            user=user,
                            favorite_count=favorite_count,
@@ -56,7 +62,11 @@ def user_dashboard():
                            blacklist_count=blacklist_count,
                            rating_count=rating_count,
                            comment_count=comment_count,
-                           report_count=report_count)
+                           report_count=report_count,
+                           cuisines=CUISINES,
+                           taste_tags=TASTE_TAGS,
+                           user_cuisines=user_cuisines,
+                           user_tastes=user_tastes)
 
 
 # ========== 更新过敏/忌口 ==========
@@ -71,13 +81,36 @@ def update_preferences():
     taboo = request.form.get('taboo', '').strip()
     hide_risk = 1 if request.form.get('hide_risk') in ('1', 'on', 'true') else 0
 
+    # 正向偏好：只有表单里带了 pref_* 字段才更新，避免旧客户端/旧用例误清空
+    touch_prefs = ('pref_cuisines' in request.form) or ('pref_tastes' in request.form)
+    pref_cuisines = None
+    pref_tastes = None
+    if touch_prefs:
+        raw_c = request.form.getlist('pref_cuisines')
+        raw_t = request.form.getlist('pref_tastes')
+        # 复选框多选时 getlist 返回值；逗号串则用 get 兼容
+        if not raw_c and request.form.get('pref_cuisines'):
+            raw_c = [request.form.get('pref_cuisines')]
+        if not raw_t and request.form.get('pref_tastes'):
+            raw_t = [request.form.get('pref_tastes')]
+        pref_cuisines = normalize_cuisines(raw_c)
+        pref_tastes = normalize_tastes(raw_t)
+
     conn = get_db_connection()
     cursor = conn.cursor()
 
     try:
-        cursor.execute("""
-            UPDATE users SET allergy = %s, taboo = %s, hide_risk = %s WHERE id = %s
-        """, (allergy, taboo, hide_risk, user_id))
+        if touch_prefs:
+            cursor.execute("""
+                UPDATE users
+                SET allergy = %s, taboo = %s, hide_risk = %s,
+                    pref_cuisines = %s, pref_tastes = %s
+                WHERE id = %s
+            """, (allergy, taboo, hide_risk, pref_cuisines, pref_tastes, user_id))
+        else:
+            cursor.execute("""
+                UPDATE users SET allergy = %s, taboo = %s, hide_risk = %s WHERE id = %s
+            """, (allergy, taboo, hide_risk, user_id))
         conn.commit()
         return jsonify({'success': True, 'message': '已保存'})
     except Exception:

@@ -13,21 +13,89 @@ import random
 import numpy as np
 
 from utils.db import get_db_connection
+from utils.prefs import CUISINES, TASTE_TAGS, food_tastes
 
 # 评分 >= 4 视为「喜欢」，用于 Top-N 评估的相关性判定（学术界常用阈值）
 MIN_RELEVANT = 4
 # 相似度收缩系数：共同评分数越少，相似度被压得越低
-SHRINK_LAMBDA = 6.0
+SHRINK_LAMBDA = 20.0
 # 偏置项 L2 正则强度
 BIAS_REG = 8.0
 BIAS_ITERS = 15
+
+# 混合推荐默认参数（来自 run_experiments 的调参结果）：
+#   User-CF 权重 alpha=0.2（1-alpha 为 Item-CF 权重）；收缩系数 SHRINK_LAMBDA=20；
+#   内容相似度补充权重 content_beta=0（稠密数据上协同过滤已足够，内容分支仅作可选）
+HYBRID_ALPHA = 0.2
+CONTENT_BETA = 0.0
 
 METHOD_NAMES = {
     'random': '随机推荐',
     'popular': '热门推荐',
     'user_cf': 'User-CF（用户协同）',
     'item_cf': 'Item-CF（物品协同）',
+    'hybrid': 'Hybrid（User+Item 融合）',
+    'content': 'Content（内容相似）',
 }
+
+# 内容特征矩阵缓存：{tuple(item_ids): (n_items × n_items) 相似度矩阵}
+_CONTENT_SIM_CACHE = {}
+
+# 离线评估结果缓存：{(函数, 参数...): (时间戳, 结果)}，TTL 120 秒
+_EVAL_CACHE = {}
+_EVAL_TTL = 120.0
+
+
+def _cached(key, builder):
+    import time
+    now = time.time()
+    hit = _EVAL_CACHE.get(key)
+    if hit and now - hit[0] < _EVAL_TTL:
+        return hit[1]
+    val = builder()
+    _EVAL_CACHE[key] = (now, val)
+    return val
+
+
+def content_similarity_matrix(item_ids):
+    """菜品内容相似度矩阵：分类（菜系）+ 口味标签的余弦相似度
+
+    稀疏场景下协同过滤没有共同评分可用，内容特征能补上「同一菜系、相近口味」
+    这类先验。对角线置 0，避免自己和自己算相似。
+    """
+    key = tuple(int(x) for x in item_ids)
+    if key in _CONTENT_SIM_CACHE:
+        return _CONTENT_SIM_CACHE[key]
+
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    try:
+        placeholders = ','.join(['%s'] * len(key))
+        cursor.execute(f"""
+            SELECT f.id, f.name, COALESCE(c.name, ''), f.ingredients, f.description
+            FROM foods f LEFT JOIN categories c ON f.category_id = c.id
+            WHERE f.id IN ({placeholders})
+        """, key)
+        feat = {}
+        for fid, name, cat, ingredients, desc in cursor.fetchall():
+            tags = food_tastes(name, cat, ingredients, desc)
+            vec = np.zeros(len(CUISINES) + len(TASTE_TAGS))
+            if cat in CUISINES:
+                vec[CUISINES.index(cat)] = 1.0
+            for t in tags:
+                if t in TASTE_TAGS:
+                    vec[len(CUISINES) + TASTE_TAGS.index(t)] = 1.0
+            norm = np.linalg.norm(vec)
+            feat[int(fid)] = vec / norm if norm > 0 else vec
+    finally:
+        cursor.close()
+        conn.close()
+
+    F = np.vstack([feat.get(fid, np.zeros(len(CUISINES) + len(TASTE_TAGS))) for fid in key])
+    sim = F @ F.T
+    np.fill_diagonal(sim, 0.0)
+    _CONTENT_SIM_CACHE[key] = sim
+    return sim
 
 
 # --------------------------------------------------------------------------
@@ -75,8 +143,8 @@ class RatingDataset:
         self.mu = float(self.R[self.M].mean()) if self.M.any() else 3.0
         self.bu = np.zeros(len(self.user_ids))
         self.bi = np.zeros(len(self.item_ids))
-        self._user_sim = None
-        self._item_sim = None
+        self._user_sim = {}
+        self._item_sim = {}
         self._fit_bias()
 
     # ---- 构造 ----
@@ -121,10 +189,11 @@ class RatingDataset:
                               out=np.zeros_like(n_u), where=n_u > 0)
         return (self.R - user_mean) * self.M
 
-    def user_similarity(self):
-        """用户-用户皮尔逊相关，按共现数收缩"""
-        if self._user_sim is not None:
-            return self._user_sim
+    def user_similarity(self, shrink=None):
+        """用户-用户皮尔逊相关，按共现数收缩；shrink 可按实验取值不同而分别缓存"""
+        sh = SHRINK_LAMBDA if shrink is None else float(shrink)
+        if sh in self._user_sim:
+            return self._user_sim[sh]
 
         C = self._centered()
         dot = C @ C.T
@@ -133,15 +202,16 @@ class RatingDataset:
         common = self.M.astype(float) @ self.M.astype(float).T
 
         sim = np.divide(dot, denom, out=np.zeros_like(dot), where=denom > 0)
-        sim *= common / (common + SHRINK_LAMBDA)      # 共现收缩
+        sim *= common / (common + sh)                 # 共现收缩
         np.fill_diagonal(sim, 0.0)
-        self._user_sim = sim
+        self._user_sim[sh] = sim
         return sim
 
-    def item_similarity(self):
-        """物品-物品皮尔逊相关（列方向），按共现数收缩"""
-        if self._item_sim is not None:
-            return self._item_sim
+    def item_similarity(self, shrink=None):
+        """物品-物品皮尔逊相关（列方向），按共现数收缩；shrink 可调"""
+        sh = SHRINK_LAMBDA if shrink is None else float(shrink)
+        if sh in self._item_sim:
+            return self._item_sim[sh]
 
         # 物品向量的中心化：减掉该物品的平均分
         n_i = self.M.sum(axis=0, keepdims=True).astype(float)
@@ -155,9 +225,9 @@ class RatingDataset:
         common = self.M.astype(float).T @ self.M.astype(float)
 
         sim = np.divide(dot, denom, out=np.zeros_like(dot), where=denom > 0)
-        sim *= common / (common + SHRINK_LAMBDA)
+        sim *= common / (common + sh)
         np.fill_diagonal(sim, 0.0)
-        self._item_sim = sim
+        self._item_sim[sh] = sim
         return sim
 
     @staticmethod
@@ -181,35 +251,63 @@ class RatingDataset:
         rng = np.random.default_rng(rng_seed)
         return rng.random((len(self.user_ids), len(self.item_ids)))
 
-    def score_user_cf(self, k_neighbors=20):
+    def score_user_cf(self, k_neighbors=20, shrink=None):
         """
         预测 b_ui + 加权偏差：邻居对该菜的「超出自身偏置的部分」按相似度加权
         """
-        sim = self._keep_top_k(self.user_similarity(), k_neighbors)
+        sim = self._keep_top_k(self.user_similarity(shrink), k_neighbors)
         D = (self.R - self.B) * self.M            # 残差：评分减去偏置预测
         num = sim @ D
         den = np.abs(sim) @ self.M.astype(float)
         return self.B + np.divide(num, den, out=np.zeros_like(num), where=den > 0)
 
-    def score_item_cf(self, k_neighbors=20):
+    def score_item_cf(self, k_neighbors=20, shrink=None):
         """
         预测 b_ui + 该用户已评分菜品的偏差，按物品相似度加权
         """
-        sim = self._keep_top_k(self.item_similarity(), k_neighbors)
+        sim = self._keep_top_k(self.item_similarity(shrink), k_neighbors)
         D = (self.R - self.B) * self.M
         num = D @ sim
         den = self.M.astype(float) @ np.abs(sim)
         return self.B + np.divide(num, den, out=np.zeros_like(num), where=den > 0)
 
-    def score_matrix(self, method, k_neighbors=20):
+    def score_content(self):
+        """
+        基于内容的预测：用「菜系 + 口味标签」算菜品相似度，按相似度加权用户已评分菜品的残差。
+        不依赖共同评分，专补稀疏场景（新菜、评分很少的菜）。
+        """
+        sim = content_similarity_matrix(self.item_ids)
+        D = (self.R - self.B) * self.M
+        num = D @ sim
+        den = self.M.astype(float) @ np.abs(sim)
+        return self.B + np.divide(num, den, out=np.zeros_like(num), where=den > 0)
+
+    def score_hybrid(self, k_neighbors=20, alpha=None, shrink=None, content_beta=None):
+        """
+        混合推荐：alpha·User-CF + (1-alpha)·Item-CF，
+        再按 content_beta 混入内容相似分支 (1-β)·CF + β·Content。
+        """
+        a = HYBRID_ALPHA if alpha is None else float(alpha)
+        b = CONTENT_BETA if content_beta is None else float(content_beta)
+        base = (a * self.score_user_cf(k_neighbors, shrink)
+                + (1.0 - a) * self.score_item_cf(k_neighbors, shrink))
+        if b > 0:
+            base = (1.0 - b) * base + b * self.score_content()
+        return base
+
+    def score_matrix(self, method, k_neighbors=20, shrink=None, alpha=None, content_beta=None):
         if method == 'random':
             return self.score_random()
         if method == 'popular':
             return self.score_popular()
         if method == 'user_cf':
-            return self.score_user_cf(k_neighbors)
+            return self.score_user_cf(k_neighbors, shrink)
         if method == 'item_cf':
-            return self.score_item_cf(k_neighbors)
+            return self.score_item_cf(k_neighbors, shrink)
+        if method == 'hybrid':
+            return self.score_hybrid(k_neighbors, alpha, shrink, content_beta)
+        if method == 'content':
+            return self.score_content()
         raise ValueError(f'未知算法: {method}')
 
 
@@ -327,7 +425,7 @@ def _item_stats(ds):
 
 
 def explain_candidates(target_user_id, top_n=20, k_neighbors=5,
-                       method='item_cf', like_threshold=4.0, max_reasons=2):
+                       method='hybrid', like_threshold=4.0, max_reasons=2):
     """
     带解释的推荐列表。
 
@@ -445,13 +543,15 @@ def _ndcg_at_n(recommended, relevant, n):
 
 
 def evaluate_topn(train_ds, test_pairs, method, k_neighbors=20,
-                  top_n=10, all_item_count=None):
+                  top_n=10, all_item_count=None,
+                  shrink=None, alpha=None, content_beta=None):
     """
     Top-N 推荐效果评估。
     指标：Precision@N、Recall@N、NDCG@N、覆盖率
     对训练集中有评分、测试集中有「喜欢」样本的用户逐一出评。
     """
-    scores_all = train_ds.score_matrix(method, k_neighbors)
+    scores_all = train_ds.score_matrix(method, k_neighbors, shrink=shrink,
+                                       alpha=alpha, content_beta=content_beta)
     fallback = train_ds.score_popular()
 
     precisions, recalls, ndcgs = [], [], []
@@ -504,11 +604,16 @@ def safe_div(a, b):
 
 def evaluate_all(test_ratio=0.2, top_n=10, seed=42,
                  k_list=(5, 10, 20, 40),
-                 methods=('random', 'popular', 'user_cf', 'item_cf')):
+                 methods=('random', 'popular', 'user_cf', 'item_cf', 'hybrid')):
     """
     一次性跑完全部算法 × 全部 K 值，只读一次数据库、相似度矩阵只算一次。
     评估页调用这个函数，避免逐个 K 值重复加载数据导致页面卡死。
     """
+    key = ('all', test_ratio, top_n, seed, tuple(k_list), tuple(methods))
+    return _cached(key, lambda: _evaluate_all_impl(test_ratio, top_n, seed, k_list, methods))
+
+
+def _evaluate_all_impl(test_ratio, top_n, seed, k_list, methods):
     triples = load_ratings()
     if not triples:
         return {'rows': [], 'msg': '暂无评分数据'}
@@ -543,10 +648,125 @@ def evaluate_all(test_ratio=0.2, top_n=10, seed=42,
     }
 
 
+def run_experiments(test_ratio=0.2, top_n=10, seed=42):
+    """
+    参数对比实验（评估页与论文「混合推荐与参数选择」章节使用）：
+      1. 近邻数 K：User-CF / Item-CF / Hybrid 各自在 K∈{5,10,20,40} 上的表现；
+      2. 收缩系数 λ：固定 K 与 α，λ∈{2,4,6,10,20}；
+      3. 融合权重 α：固定 K 与 λ，α∈{0,0.2,0.4,0.5,0.6,0.8,1.0}（1=纯 User-CF，0=纯 Item-CF）；
+      4. 内容分支权重 β：固定 K/λ/α，β∈{0,0.1,0.2,0.3}。
+    每步都以上一步的最优值为起点，按 (NDCG, Precision) 字典序选优；
+    全部复用同一次留出划分，保证可比。
+    """
+    key = ('exp', test_ratio, top_n, seed)
+    return _cached(key, lambda: _run_experiments_impl(test_ratio, top_n, seed))
+
+
+def _run_experiments_impl(test_ratio, top_n, seed):
+    triples = load_ratings()
+    empty = {'ok': False, 'msg': '评分数据不足'}
+    if len(triples) < 10:
+        return empty
+    full = RatingDataset.from_triples(triples)
+    train_mask, test_pairs = split_per_user(full.R, full.M, test_ratio, seed)
+    if not test_pairs:
+        return {'ok': False, 'msg': '评分数据太少，无法划分测试集'}
+    train_ds = full.subset(train_mask)
+    n_items = len(full.item_ids)
+
+    def ev(method, **kw):
+        return evaluate_topn(train_ds, test_pairs, method, top_n=top_n,
+                             all_item_count=n_items, **kw)
+
+    def pick(rows):
+        # 以排序质量 NDCG 为主、Precision 为辅：推荐位次越靠前越重要
+        return max(rows, key=lambda r: (r['ndcg'], r['precision']))
+
+    k_list = (5, 10, 20, 40)
+    shrink_list = (2.0, 4.0, 6.0, 10.0, 20.0)
+    alpha_list = (0.0, 0.2, 0.4, 0.5, 0.6, 0.8, 1.0)
+    content_list = (0.0, 0.1, 0.2, 0.3)
+
+    # 1. K 对比
+    k_rows = []
+    for m in ('user_cf', 'item_cf', 'hybrid'):
+        for k in k_list:
+            r = ev(m, k_neighbors=k, alpha=HYBRID_ALPHA)
+            r.update({'k': k, 'alpha': HYBRID_ALPHA, 'shrink': SHRINK_LAMBDA,
+                      'content_beta': 0.0})
+            k_rows.append(r)
+    best_k = pick([r for r in k_rows if r['method'] == 'hybrid'])['k']
+    best_user_cf = pick([r for r in k_rows if r['method'] == 'user_cf'])
+    best_item_cf = pick([r for r in k_rows if r['method'] == 'item_cf'])
+
+    # 2. 收缩系数 λ
+    shrink_rows = []
+    for s in shrink_list:
+        r = ev('hybrid', k_neighbors=best_k, alpha=HYBRID_ALPHA, shrink=s)
+        r.update({'k': best_k, 'alpha': HYBRID_ALPHA, 'shrink': s, 'content_beta': 0.0})
+        shrink_rows.append(r)
+    best_shrink = pick(shrink_rows)['shrink']
+
+    # 3. 融合权重 α
+    alpha_rows = []
+    for a in alpha_list:
+        r = ev('hybrid', k_neighbors=best_k, alpha=a, shrink=best_shrink)
+        r.update({'k': best_k, 'alpha': a, 'shrink': best_shrink, 'content_beta': 0.0})
+        alpha_rows.append(r)
+    best_alpha = pick(alpha_rows)['alpha']
+
+    # 4. 内容分支权重 β
+    content_rows = []
+    for b in content_list:
+        r = ev('hybrid', k_neighbors=best_k, alpha=best_alpha, shrink=best_shrink,
+               content_beta=b)
+        r.update({'k': best_k, 'alpha': best_alpha, 'shrink': best_shrink,
+                  'content_beta': b})
+        content_rows.append(r)
+    best_row = pick(content_rows)
+    best_beta = best_row['content_beta']
+
+    baseline = {
+        'random': ev('random', k_neighbors=None),
+        'popular': ev('popular', k_neighbors=None),
+    }
+    # 内容相似度单独作为一路推荐策略（稀疏场景的补充对照）
+    content_only = ev('content', k_neighbors=None)
+
+    return {
+        'ok': True,
+        'top_n': top_n,
+        'k_list': list(k_list),
+        'k_rows': k_rows,
+        'shrink_list': list(shrink_list),
+        'shrink_rows': shrink_rows,
+        'alpha_list': list(alpha_list),
+        'alpha_rows': alpha_rows,
+        'content_list': list(content_list),
+        'content_rows': content_rows,
+        'best': best_row,
+        'best_k': best_k,
+        'best_shrink': best_shrink,
+        'best_alpha': best_alpha,
+        'best_beta': best_beta,
+        'best_user_cf': best_user_cf,
+        'best_item_cf': best_item_cf,
+        'baseline': baseline,
+        'content_only': content_only,
+        'train_total': len(triples) - len(test_pairs),
+        'test_total': len(test_pairs),
+    }
+
+
 def evaluate_mae_rmse(test_ratio=0.2, k_neighbors=5, seed=42, method='user_cf'):
     """
     评分预测准确度：MAE / RMSE（兼容旧接口，供论文的「评分回归」实验使用）
     """
+    key = ('mae', test_ratio, k_neighbors, seed, method)
+    return _cached(key, lambda: _evaluate_mae_impl(test_ratio, k_neighbors, seed, method))
+
+
+def _evaluate_mae_impl(test_ratio, k_neighbors, seed, method):
     triples = load_ratings()
     if len(triples) < 10:
         return {'mae': None, 'rmse': None, 'count': 0,

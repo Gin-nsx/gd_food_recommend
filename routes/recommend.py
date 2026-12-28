@@ -3,6 +3,7 @@
 from flask import Blueprint, render_template, session, redirect, url_for, request, abort
 from utils.db import get_db_connection
 from utils.cf import MIN_RELEVANT, explain_candidates, similarity_label
+from utils.prefs import parse_csv, food_tastes, taste_match
 
 recommend_bp = Blueprint('recommend', __name__)
 
@@ -18,7 +19,27 @@ METHOD_LABELS = {
     'popular': '热门推荐',
     'user_cf': 'User-CF',
     'item_cf': 'Item-CF',
+    'hybrid': '混合推荐',
 }
+
+# 偏好加分：冷启动按倍数放大口碑分；已有评分在预测分上小步加分
+COLD_CUISINE_BOOST = 0.35
+COLD_TASTE_BOOST = 0.12
+WARM_CUISINE_BOOST = 0.25
+WARM_TASTE_BOOST = 0.10
+
+
+def get_user_prefs(user_id):
+    """读取用户正向口味偏好：偏好的菜系与口味标签"""
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    cursor.execute("SELECT pref_cuisines, pref_tastes FROM users WHERE id = %s", (user_id,))
+    row = cursor.fetchone()
+    cursor.close()
+    conn.close()
+    if not row:
+        return {'cuisines': [], 'tastes': []}
+    return {'cuisines': parse_csv(row[0]), 'tastes': parse_csv(row[1])}
 
 
 # ========== 冷启动参数 ==========
@@ -40,7 +61,7 @@ def _bayes_popularity(pos_sum, votes, prior=COLD_PRIOR, prior_mean=COLD_PRIOR_ME
     return (pos_sum + prior * prior_mean) / (votes + prior)
 
 
-def get_hot_foods(limit=12, exclude_ids=None):
+def get_hot_foods(limit=12, exclude_ids=None, prefs=None):
     """冷启动兜底：按「贝叶斯加权好评分」推荐，而不是单纯按评价人数
 
     1. 打分：好评（≥4 分）总分向先验收缩，票少的高分菜不会虚高，
@@ -57,7 +78,8 @@ def get_hot_foods(limit=12, exclude_ids=None):
                COALESCE(u.merchant_name, u.username) AS merchant_name,
                c.name AS category_name,
                COUNT(r.id) AS rating_count,
-               COALESCE(SUM(CASE WHEN r.score >= %s THEN r.score ELSE 0 END), 0) AS pos_sum
+               COALESCE(SUM(CASE WHEN r.score >= %s THEN r.score ELSE 0 END), 0) AS pos_sum,
+               f.ingredients, f.description
         FROM foods f
         LEFT JOIN users u ON f.merchant_id = u.id
         LEFT JOIN categories c ON f.category_id = c.id
@@ -87,21 +109,38 @@ def get_hot_foods(limit=12, exclude_ids=None):
     for row in rows:
         votes = int(row[8] or 0)
         pos_sum = float(row[9] or 0)
+        cold_score = round(_bayes_popularity(pos_sum, votes), 4)
+        tags = food_tastes(row[1], row[7] or '', row[10] or '', row[11] or '')
         candidates.append({
             'id': row[0], 'name': row[1], 'price': float(row[2]),
             'avg_rating': float(row[3]) if row[3] else 0.0,
             'like_count': row[4], 'image_url': row[5],
             'merchant_name': row[6], 'category_name': row[7],
             'rating_count': votes,
-            'cold_score': round(_bayes_popularity(pos_sum, votes), 4),
+            'cold_score': cold_score,
+            'tastes': tags,
         })
+
+    # 偏好加权：有偏好的新用户，符合菜系 / 口味的菜在口碑分上获得适度放大；
+    # 没有偏好时 boost 恒为 1，排序与原来的纯口碑榜完全一致。
+    pref_cuisines = (prefs or {}).get('cuisines') or []
+    pref_tastes = (prefs or {}).get('tastes') or []
+    for c in candidates:
+        c_match = bool(pref_cuisines) and c['category_name'] in pref_cuisines
+        t_match = taste_match(c['tastes'], pref_tastes)
+        c['pref_match'] = ([c['category_name']] if c_match else []) + t_match
+        boost = 1.0
+        if c_match:
+            boost += COLD_CUISINE_BOOST
+        boost += COLD_TASTE_BOOST * min(2, len(t_match))
+        c['rank_score'] = c['cold_score'] * boost
 
     def _is_bad(c):
         """票数够多、分数却明显偏低 —— 说明是真的不受欢迎，不进榜"""
         return (c['rating_count'] >= COLD_MIN_VOTES
                 and c['avg_rating'] and c['avg_rating'] < COLD_MIN_AVG)
 
-    sort_key = lambda c: (-c['cold_score'], -c['rating_count'], c['id'])
+    sort_key = lambda c: (-c['rank_score'], -c['rating_count'], c['id'])
 
     good = [c for c in candidates
             if c['rating_count'] >= COLD_MIN_FOR_LIST and not _is_bad(c)]
@@ -254,7 +293,8 @@ def get_foods_by_ids(food_ids, taboo_tagged=None):
             'like_count': row[4], 'image_url': row[5],
             'merchant_name': row[6], 'category_name': row[7],
             'ingredients': row[8], 'taste_desc': row[9],
-            'is_taboo': row[0] in taboo_tagged
+            'is_taboo': row[0] in taboo_tagged,
+            'tastes': food_tastes(row[1], row[7] or '', row[8] or '', row[9] or ''),
         }
 
     return [food_map[fid] for fid in food_ids if fid in food_map]
@@ -377,8 +417,9 @@ def recommend_page():
 
     safety_info = get_user_safety_info(user_id)
     taste = get_taste_profile(user_id)
+    prefs = get_user_prefs(user_id)
 
-    # 带推荐理由的候选列表（内部仍是 Item-CF 打分，只是把「谁把它顶上来」一并返回）
+    # 带推荐理由的候选列表：在线默认用混合推荐（User-CF + Item-CF 加权融合）
     items, cf_profile = explain_candidates(user_id, top_n=REC_MAX, k_neighbors=5)
 
     is_cold_start = not items
@@ -391,9 +432,10 @@ def recommend_page():
         names = get_food_names(set(food_ids) | ref_ids)
         foods = attach_reasons(foods, items, names)
         foods = foods[:REC_MAX]
+        _apply_warm_preference(foods, prefs)
     else:
         # 多取一些再过滤：过敏/黑名单可能剔掉几条，避免过滤后只剩一小撮
-        foods = get_hot_foods(limit=REC_MAX + 12)
+        foods = get_hot_foods(limit=REC_MAX + 12, prefs=prefs)
         hot_ids = [f['id'] for f in foods]
         safe_ids, taboo_tagged = apply_safety_filter(hot_ids, safety_info)
         foods = [f for f in foods if f['id'] in safe_ids][:REC_MAX]
@@ -401,6 +443,9 @@ def recommend_page():
             f['is_taboo'] = f['id'] in taboo_tagged
             f['reasons'] = []
             f['pred_score'] = None
+            f['pref_note'] = None
+            if f.get('pref_match'):
+                f['pref_note'] = '符合你的偏好：' + ' · '.join(f['pref_match'])
             if f.get('rating_count'):
                 f['support'] = f"🔥 {f['avg_rating']:.1f} 分 · {f['rating_count']} 人评价"
             else:
@@ -411,9 +456,36 @@ def recommend_page():
         foods=foods,
         is_cold_start=is_cold_start,
         taste=taste,
+        prefs=prefs,
         cf_profile=cf_profile,
         page_size=REC_PAGE_SIZE,
     )
+
+
+def _apply_warm_preference(foods, prefs):
+    """已有评分用户：在模型预测分上叠加少量偏好加分并重排，同时生成偏好理由
+
+    加分幅度刻意小于模型分差（0.25 / 0.10），只用于把「口味对口」的菜往前挪半步，
+    不会让协同过滤的结果完全被偏好覆盖。
+    """
+    cuisines = set(prefs.get('cuisines') or [])
+    tastes = prefs.get('tastes') or []
+    for f in foods:
+        f['pref_note'] = None
+        f['pref_match'] = []
+        if not cuisines and not tastes:
+            continue
+        c_match = bool(cuisines) and f.get('category_name') in cuisines
+        t_match = taste_match(f.get('tastes') or [], tastes)
+        matched = ([f['category_name']] if c_match else []) + t_match
+        f['pref_match'] = matched
+        if not matched:
+            continue
+        f['pref_note'] = '符合你的偏好：' + ' · '.join(matched)
+        bonus = (WARM_CUISINE_BOOST if c_match else 0.0) + WARM_TASTE_BOOST * min(2, len(t_match))
+        if f.get('pred_score') is not None:
+            f['pred_score'] = round(min(5.0, float(f['pred_score']) + bonus), 2)
+    foods.sort(key=lambda x: -(x.get('pred_score') or 0))
 
 @recommend_bp.route('/recommend/evaluate')
 def evaluate_page():
@@ -430,7 +502,7 @@ def evaluate_page():
     if session.get('role') != 'admin':
         abort(403)
 
-    from utils.cf import evaluate_all, evaluate_mae_rmse
+    from utils.cf import evaluate_all, evaluate_mae_rmse, run_experiments
 
     top_n = request.args.get('top_n', default=10, type=int)
     if top_n not in (5, 10, 20):
@@ -438,6 +510,7 @@ def evaluate_page():
 
     k_list = [5, 10, 20, 40]
     report = evaluate_all(top_n=top_n, k_list=k_list)
+    exp = run_experiments(test_ratio=0.2, top_n=top_n)
 
     # 评分预测（回归）指标，用于和 Top-N 指标互相印证
     mae_rows = []
@@ -450,8 +523,8 @@ def evaluate_page():
     best = max(rows, key=lambda r: r['precision']) if rows else None
 
     # 给模板用的图表数据：按算法聚合
-    chart = {'k_list': k_list, 'user_cf': {}, 'item_cf': {}}
-    for m in ('user_cf', 'item_cf'):
+    chart = {'k_list': k_list, 'user_cf': {}, 'item_cf': {}, 'hybrid': {}}
+    for m in ('user_cf', 'item_cf', 'hybrid'):
         for key in ('precision', 'ndcg'):
             chart[m][key] = [
                 next((r[key] for r in rows if r['method'] == m and r['k'] == k), 0)
@@ -463,7 +536,7 @@ def evaluate_page():
         'ndcg': [],
     }
     for r in rows:
-        if r['method'] in ('user_cf', 'item_cf') and r['k'] != k_list[0]:
+        if r['method'] in ('user_cf', 'item_cf', 'hybrid') and r['k'] != k_list[0]:
             continue
         chart['bar']['names'].append(METHOD_LABELS.get(r['method'], r['method']))
         chart['bar']['precision'].append(r['precision'])
@@ -476,5 +549,6 @@ def evaluate_page():
         best=best,
         mae_rows=mae_rows,
         chart=chart,
+        exp=exp,
         top_n=top_n,
     )

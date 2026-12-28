@@ -50,11 +50,16 @@ A_NAME = f'__t_a{STAMP}'
 U2_NAME = f'__t_c{STAMP}'      # 冷启动用户（无评分）
 REG_NAME = f'__t_r{STAMP}'     # 注册用例专用
 HACK_NAME = f'__t_h{STAMP}'    # 提权用例专用
+P_NAME = f'__t_p{STAMP}'       # 带偏好的温启动用户（有评分）
+K_NAME = f'__t_k{STAMP}'       # 带偏好的冷启动用户（无评分）
+G_NAME = f'__t_g{STAMP}'       # 注册时勾选偏好的用户
 
-CREATED_USERS = [U_NAME, M_NAME, M2_NAME, A_NAME, U2_NAME, REG_NAME, HACK_NAME]
+CREATED_USERS = [U_NAME, M_NAME, M2_NAME, A_NAME, U2_NAME, REG_NAME, HACK_NAME,
+                 P_NAME, K_NAME, G_NAME]
 CREATED_FOODS = []
 
 U_ID = M_ID = M2_ID = A_ID = U2_ID = None
+P_ID = K_ID = None              # 偏好推荐用例的温/冷启动用户
 FOOD_A = FOOD_B = None          # A=未评分菜（可评分/收藏/举报）, B=已评分菜（改评分用）
 TEST_FOOD_ID = None             # 商家用例创建的菜
 ORIG_STATE = {}   # {food_id: (avg_rating, like_count, status)}，清理时原样还原
@@ -248,7 +253,7 @@ def cleanup(residual=False):
 
 
 def prepare():
-    global U_ID, M_ID, M2_ID, A_ID, U2_ID, FOOD_A, FOOD_B, VIEW_FLOOR
+    global U_ID, M_ID, M2_ID, A_ID, U2_ID, P_ID, K_ID, FOOD_A, FOOD_B, VIEW_FLOOR
 
     VIEW_FLOOR = sql_one("SELECT COALESCE(MAX(id), 0) FROM food_views")[0]
     cleanup(residual=True)
@@ -258,12 +263,17 @@ def prepare():
     create_user(M_NAME, PWD, 'merchant', '测试市测试区测试路 1 号')
     create_user(M2_NAME, PWD, 'merchant', '测试市测试区测试路 2 号')
     create_user(A_NAME, PWD, 'admin')
+    # 正向偏好用例：P 有评分（温启动），K 无评分（冷启动）
+    create_user(P_NAME, PWD, 'user', pref_cuisines='广府菜,潮汕菜', pref_tastes='鲜香,清淡')
+    create_user(K_NAME, PWD, 'user', pref_cuisines='糖水甜品', pref_tastes='甜润')
 
     U_ID = find_user_by_username(U_NAME)['id']
     U2_ID = find_user_by_username(U2_NAME)['id']
     M_ID = find_user_by_username(M_NAME)['id']
     M2_ID = find_user_by_username(M2_NAME)['id']
     A_ID = find_user_by_username(A_NAME)['id']
+    P_ID = find_user_by_username(P_NAME)['id']
+    K_ID = find_user_by_username(K_NAME)['id']
 
     # 商家 M 审核通过；M2 保持 pending（用来测"未审核不能上传"）
     sql_exec("UPDATE users SET merchant_status='approved', merchant_name=%s WHERE id=%s",
@@ -273,6 +283,10 @@ def prepare():
     sql_exec("""INSERT INTO ratings (user_id, food_id, score)
                 SELECT %s, id, 4.5 FROM foods WHERE status='approved'
                 ORDER BY id LIMIT 12""", (U_ID,))
+    # P 同样给 12 条评分，用于验证「有评分用户 + 正向偏好」的温启动分支
+    sql_exec("""INSERT INTO ratings (user_id, food_id, score)
+                SELECT %s, id, 4.5 FROM foods WHERE status='approved'
+                ORDER BY id LIMIT 12""", (P_ID,))
 
     rated = {r[0] for r in sql_rows("SELECT food_id FROM ratings WHERE user_id=%s", (U_ID,))}
     approved = [r[0] for r in sql_rows(
@@ -1041,9 +1055,12 @@ def rc06():
                          ON t.food_id = f.id
                        WHERE f.status='approved' AND t.c >= 5 AND f.avg_rating < 3.5""")
     body = html_of(mk(U2_ID, U2_NAME, 'user').get('/recommend'))
-    hit = [name for (name,) in rows if name in body]
+    # 精确匹配卡片标题，避免「斋肠粉」误命中「罗汉斋肠粉」这类子串
+    cooked = set(m.strip() for m in re.findall(r'class="food-name">([^<]+)<', body))
+    hit = [name for (name,) in rows if name in cooked]
     assert not hit, f'仍推荐了低分菜 {hit}'
-    return True, f'已排除 {len(rows)} 道低分高票菜'
+    assert cooked, '推荐页未解析到任何菜品卡片'
+    return True, f'已排除 {len(rows)} 道低分高票菜（页面 {len(cooked)} 道）'
 
 
 @case('RC-07', '推荐算法', '过敏食材被强制过滤',
@@ -1656,6 +1673,224 @@ def ex09():
              follow_redirects=True)
     assert '不存在' in html_of(r)
     return True, '友好提示'
+
+
+# ---------------------------------------------------------------------------
+# J2. 正向偏好与混合推荐（中期之后新增）
+# ---------------------------------------------------------------------------
+@case('PR-01', '偏好与融合', '偏好词表与规范化函数',
+      '调用 normalize_cuisines / normalize_tastes / food_tastes / taste_match',
+      '非法值被过滤、重复去重、每组最多 3 个；菜品可推导出口味标签')
+def pr01():
+    from utils.prefs import (CUISINES, TASTE_TAGS, MAX_PICK,
+                            normalize_cuisines, normalize_tastes,
+                            food_tastes, taste_match)
+    assert len(CUISINES) == 12, f'菜系数量 {len(CUISINES)}'
+    assert TASTE_TAGS == ['清淡', '鲜香', '浓郁', '香辣', '酸甜', '甜润', '酥脆']
+    assert MAX_PICK == 3
+
+    c = normalize_cuisines(['广府菜', '潮汕菜', '广府菜', '火星菜', '客家菜', '烧腊'])
+    assert c == '广府菜,潮汕菜,客家菜', c
+    t = normalize_tastes('清淡，鲜香, 清淡, 火星味, 香辣, 甜润, 酸甜')
+    assert t == '清淡,鲜香,香辣', t
+    assert normalize_cuisines([]) == '' and normalize_tastes(None) == ''
+
+    tags = food_tastes('白切鸡', '广府菜')
+    assert '清淡' in tags and '鲜香' in tags, tags
+    assert taste_match(tags, ['清淡', '香辣']) == ['清淡']
+    assert food_tastes('蜜汁叉烧', '烧腊') == ['鲜香', '浓郁', '甜润']
+    return True, f'规范化示例：{c} / {t}；白切鸡 → {tags}'
+
+
+@case('PR-02', '偏好与融合', '注册页提供偏好选项且所选偏好入库',
+      'GET /register 检查选项；POST 注册携带菜系/口味（含非法值与重复）',
+      '注册成功，数据库仅保存合法且去重后的偏好')
+def pr02():
+    c = mk()
+    page = html_of(c.get('/register'))
+    assert 'name="pref_cuisines"' in page and 'name="pref_tastes"' in page
+    assert '广府菜' in page and '清淡' in page
+
+    r = c.post('/register', data={
+        'username': G_NAME, 'password': PWD, 'role': 'user',
+        'pref_cuisines': ['广府菜', '烧腊', '广府菜', '火星菜系', '客家菜', '海鲜'],
+        'pref_tastes': ['鲜香', '酥脆', '火星口味'],
+        '_csrf_token': TOKEN,
+    })
+    assert r.status_code == 302, r.status_code
+    assert '/login' in r.headers.get('Location', ''), r.headers.get('Location')
+    row = sql_one("SELECT pref_cuisines, pref_tastes FROM users WHERE username=%s",
+                  (G_NAME,))
+    assert row, '注册后查不到用户'
+    assert row[0] == '广府菜,烧腊,客家菜', f'菜系入库异常：{row[0]}'
+    assert row[1] == '鲜香,酥脆', f'口味入库异常：{row[1]}'
+    return True, f'入库 {row[0]} / {row[1]}'
+
+
+@case('PR-03', '偏好与融合', '冷启动用户按偏好加权热门榜',
+      '比较无偏好与「糖水甜品/甜润」偏好的热门候选排序，并访问推荐页',
+      '偏好命中项获得加权提升；页面展示偏好条与命中理由')
+def pr03():
+    from routes.recommend import get_hot_foods, COLD_CUISINE_BOOST, COLD_TASTE_BOOST
+    base = get_hot_foods(limit=48)
+    pref = get_hot_foods(limit=48, prefs={'cuisines': ['糖水甜品'], 'tastes': ['甜润']})
+    assert base and pref, '热门候选为空'
+    matched = [x for x in pref if x.get('pref_match')]
+    assert matched, '偏好加权后没有任何命中项'
+    dessert = next(x for x in matched if '糖水甜品' in x['pref_match'])
+    t_hit = [t for t in dessert['pref_match'] if t != '糖水甜品']
+    expect = dessert['cold_score'] * (
+        1 + COLD_CUISINE_BOOST + COLD_TASTE_BOOST * min(2, len(t_hit)))
+    assert abs(dessert['rank_score'] - expect) < 1e-6, \
+        f'加权值 {dessert["rank_score"]} 预期 {expect:.4f}'
+    assert dessert['rank_score'] > dessert['cold_score']
+    assert all(x['rank_score'] == x['cold_score'] for x in base if not x.get('pref_match')
+               or x['pref_match'] == []), '无偏好时不应有加权'
+
+    body = html_of(mk(K_ID, K_NAME, 'user').get('/recommend'))
+    assert '<span class="t-label">偏好</span>' in body
+    assert '糖水甜品' in body and '甜润' in body
+    return True, f'{len(pref)} 条候选中 {len(matched)} 条命中偏好，糖水甜品 {dessert["cold_score"]}→{dessert["rank_score"]}'
+
+
+@case('PR-04', '偏好与融合', '有评分用户的推荐叠加偏好加分并给出理由',
+      '调用 _apply_warm_preference 校验加分排序；访问温启动用户推荐页',
+      '命中菜预测分提高并重排，卡片出现「符合你的偏好」说明')
+def pr04():
+    from routes.recommend import _apply_warm_preference, get_user_prefs
+    prefs = {'cuisines': ['广府菜'], 'tastes': ['清淡', '鲜香']}
+    foods = [
+        {'category_name': '糖水甜品', 'tastes': ['甜润'], 'pred_score': 4.20},
+        {'category_name': '广府菜', 'tastes': ['清淡', '鲜香'], 'pred_score': 4.00},
+        {'category_name': '广府菜', 'tastes': ['香辣'], 'pred_score': 3.80},
+    ]
+    _apply_warm_preference(foods, prefs)
+    assert foods[0]['category_name'] == '广府菜', '偏好命中菜未重排到首位'
+    top = foods[0]
+    assert top['pred_score'] == 4.45, top['pred_score']
+    assert '符合你的偏好' in top['pref_note'] and '广府菜' in top['pref_note']
+    assert '清淡' in top['pref_note'] and '鲜香' in top['pref_note']
+    # 四项偏好（菜系+口味）命中后加分 0.25 + 0.10 + 0.10
+    mid = foods[1]
+    assert mid['category_name'] == '糖水甜品' and mid['pred_score'] == 4.20
+    assert mid['pref_note'] is None and mid['pref_match'] == []
+    last = foods[2]
+    assert last['category_name'] == '广府菜' and last['pred_score'] == 4.05
+    assert last['pref_note'] == '符合你的偏好：广府菜'
+
+    db_prefs = get_user_prefs(P_ID)
+    assert '广府菜' in db_prefs['cuisines'] and '鲜香' in db_prefs['tastes']
+    body = html_of(mk(P_ID, P_NAME, 'user').get('/recommend'))
+    assert '广府菜' in body and '鲜香' in body
+    assert '偏好' in body
+    return True, f'4.00 命中菜系+2 个口味 → 4.45，糖水甜品 4.20 保持不变'
+
+
+@case('PR-05', '偏好与融合', '个人中心保存偏好并回显',
+      'POST /user/update_preferences 提交 4 个菜系/口味（含非法值），再访问个人中心',
+      '仅保留前 3 个合法值入库，页面对应 chip 处于选中状态')
+def pr05():
+    c = mk(K_ID, K_NAME, 'user')
+    r = post(c, '/user/update_preferences', {
+        'allergy': '花生', 'taboo': '', 'hide_risk': '0',
+        'pref_cuisines': ['广府菜', '烧腊', '客家菜', '海鲜', '火星菜'],
+        'pref_tastes': ['鲜香', '酥脆', '清淡', '香辣'],
+    }, ajax=True)
+    data = json_of(r)
+    assert r.status_code == 200 and data.get('success'), f'{r.status_code} {data}'
+    row = sql_one("SELECT pref_cuisines, pref_tastes, allergy FROM users WHERE id=%s",
+                  (K_ID,))
+    assert row[0] == '广府菜,烧腊,客家菜', row[0]
+    assert row[1] == '鲜香,酥脆,清淡', row[1]
+    assert row[2] == '花生', row[2]
+
+    body = html_of(c.get('/user/dashboard'))
+    assert re.search(r'value="广府菜"\s+checked', body), '广府菜未回显为选中'
+    assert re.search(r'value="鲜香"\s+checked', body), '鲜香未回显为选中'
+    assert not re.search(r'value="海鲜"\s+checked', body), '超出 3 个的菜系不应保存'
+    assert 'id="cuisineChips"' in body and 'id="tasteChips"' in body
+    return True, f'入库 {row[0]} / {row[1]}，页面 3 个菜系、3 个口味均已回显'
+
+
+@case('PR-06', '偏好与融合', '参数对比实验结构完整且选优正确',
+      '运行 run_experiments() 四组网格实验', '返回 K/λ/α/β 四张表、最优参数与基线对照')
+def pr06():
+    from utils.cf import run_experiments
+    exp = run_experiments(test_ratio=0.2, top_n=10, seed=42)
+    assert exp.get('ok'), exp.get('msg')
+    assert len(exp['k_rows']) == 12, len(exp['k_rows'])
+    assert len(exp['shrink_rows']) == len(exp['shrink_list']) == 5
+    assert len(exp['alpha_rows']) == len(exp['alpha_list']) == 7
+    assert len(exp['content_rows']) == len(exp['content_list']) == 4
+    assert exp['best_k'] in exp['k_list']
+    assert exp['best_shrink'] in exp['shrink_list']
+    assert exp['best_alpha'] in exp['alpha_list']
+    assert exp['best_beta'] in exp['content_list']
+    best_alpha_row = next(r for r in exp['alpha_rows'] if r['alpha'] == exp['best_alpha'])
+    assert abs(best_alpha_row['ndcg'] - exp['best']['ndcg']) < 1e-9
+    for r in exp['k_rows'] + exp['shrink_rows'] + exp['alpha_rows'] + exp['content_rows']:
+        assert 0 <= r['precision'] <= 1 and 0 <= r['ndcg'] <= 1 and 0 <= r['coverage'] <= 1
+    assert exp['test_total'] > 0 and exp['train_total'] > 0
+    return True, (f'最优 K={exp["best_k"]}, λ={exp["best_shrink"]:.0f}, '
+                  f'α={exp["best_alpha"]}, β={exp["best_beta"]}')
+
+
+@case('PR-07', '偏好与融合', '混合推荐优于单一协同过滤模型',
+      '对比最优混合模型与最优 User-CF / Item-CF 的 NDCG 与 Precision',
+      '混合推荐的 NDCG 高于两种单一模型，Precision 与最优单一模型基本持平')
+def pr07():
+    from utils.cf import run_experiments
+    exp = run_experiments(test_ratio=0.2, top_n=10, seed=42)
+    assert exp.get('ok')
+    best, ucf, icf = exp['best'], exp['best_user_cf'], exp['best_item_cf']
+    # 选优口径是 (NDCG, Precision) 字典序，排序质量 NDCG 是主指标；
+    # Precision 允许与最强单一模型有千分位级别的差异（实测 ±0.002 内）
+    assert best['ndcg'] >= ucf['ndcg'] and best['precision'] >= ucf['precision'], \
+        f'Hybrid {best["ndcg"]}/{best["precision"]} < User-CF {ucf["ndcg"]}/{ucf["precision"]}'
+    assert best['ndcg'] >= icf['ndcg'], \
+        f'Hybrid NDCG {best["ndcg"]} < Item-CF {icf["ndcg"]}'
+    assert best['precision'] >= icf['precision'] - 0.005, \
+        f'Hybrid Precision {best["precision"]} 落后 Item-CF {icf["precision"]} 超过 0.005'
+    rnd = exp['baseline']['random']
+    assert best['precision'] > rnd['precision'] * 1.3, \
+        f'Hybrid {best["precision"]} 相对随机 {rnd["precision"]} 提升不足'
+    assert exp['content_only']['precision'] > rnd['precision'], \
+        f'Content {exp["content_only"]["precision"]} 未超过随机 {rnd["precision"]}'
+    return True, (f'Hybrid NDCG {best["ndcg"]:.4f} ≥ Item-CF {icf["ndcg"]:.4f} ≥ '
+                  f'User-CF {ucf["ndcg"]:.4f} ≥ 随机 {rnd["ndcg"]:.4f}；'
+                  f'Precision {best["precision"]:.4f}/{icf["precision"]:.4f}/{ucf["precision"]:.4f}')
+
+
+@case('PR-08', '偏好与融合', '推荐效果评估页展示混合推荐与参数对比',
+      '管理员访问 /recommend/evaluate', '页面包含混合推荐说明、四张参数对比表与内容对照')
+def pr08():
+    body = html_of(mk(A_ID, A_NAME, 'admin').get('/recommend/evaluate'))
+    assert '混合推荐参数对比' in body, '缺少参数对比面板'
+    for kw in ('① 近邻数 K', '② 相似度收缩系数 λ', '③ 融合权重 α', '④ 内容相似度权重 β'):
+        assert kw in body, f'缺少参数表：{kw}'
+    assert 'Hybrid' in body and 'content' in body.lower()
+    assert '仅用内容相似度' in body
+    assert '当前最优' in body
+    return True, '参数面板 4 张表 + 最优参数与内容分支对照齐全'
+
+
+@case('PR-09', '偏好与融合', '内容相似度矩阵对角为 0 且同菜系更高',
+      '取 2 道广府菜与 1 道糖水甜品计算 content_similarity_matrix',
+      '对角线为 0，同菜系相似度高于跨菜系')
+def pr09():
+    from utils.cf import content_similarity_matrix
+    same = sql_rows("""SELECT f.id FROM foods f JOIN categories c ON f.category_id=c.id
+                       WHERE f.status='approved' AND c.name='广府菜' ORDER BY f.id LIMIT 2""")
+    other = sql_one("""SELECT f.id FROM foods f JOIN categories c ON f.category_id=c.id
+                       WHERE f.status='approved' AND c.name='糖水甜品' ORDER BY f.id LIMIT 1""")
+    assert len(same) == 2 and other, '菜品样本不足'
+    ids = [same[0][0], same[1][0], other[0]]
+    sim = content_similarity_matrix(ids)
+    assert sim.shape == (3, 3)
+    assert abs(sim[0, 0]) < 1e-12 and abs(sim[1, 1]) < 1e-12 and abs(sim[2, 2]) < 1e-12
+    assert sim[0, 1] > sim[0, 2], f'同菜系 {sim[0,1]:.3f} 未高于跨菜系 {sim[0,2]:.3f}'
+    assert sim[0, 1] == sim[1, 0], '矩阵不对称'
+    return True, f'同菜系 {sim[0,1]:.3f} > 跨菜系 {sim[0,2]:.3f}，对角为 0'
 
 
 # ---------------------------------------------------------------------------

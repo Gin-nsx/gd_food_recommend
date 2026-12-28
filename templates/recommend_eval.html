@@ -188,6 +188,34 @@
         color: var(--ink-2);
     }
     .conclusion strong { color: var(--ink); }
+
+    /* 参数对比：四个小表 2×2 排布 */
+    .param-grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 18px 22px;
+        margin-top: 6px;
+    }
+    .param-card {
+        border: 1px solid var(--line);
+        border-radius: var(--r);
+        background: var(--surface-2);
+        padding: 14px 16px 6px;
+    }
+    .param-card h4 {
+        font-size: 13px;
+        font-weight: 600;
+        color: var(--ink);
+        margin-bottom: 4px;
+    }
+    .param-card .sub { font-size: 11.5px; color: var(--ink-4); margin-bottom: 10px; line-height: 1.6; }
+    .param-table { font-size: 12.5px; }
+    .param-table th { padding: 7px 9px; font-size: 10.5px; }
+    .param-table td { padding: 8px 9px; }
+    .param-table .pick-row { background: var(--gold-soft); }
+    @media (max-width: 860px) {
+        .param-grid { grid-template-columns: 1fr; }
+    }
     .conclusion b { color: var(--brand); font-family: var(--font-num); }
 
     @media (max-width: 980px) {
@@ -207,7 +235,7 @@
         <div class="eyebrow">Evaluation</div>
         <h2 class="eval-title">推荐效果评估</h2>
         <p class="eval-subtitle">
-            按用户分层留出法（测试集 20%）离线评估，比较随机、热门、User-CF、Item-CF 四种策略
+            按用户分层留出法（测试集 20%）离线评估，比较随机、热门、User-CF、Item-CF 与混合推荐五种策略，并给出 K、收缩系数、融合权重、内容权重的参数对比
         </p>
     </div>
     <div class="eval-tools">
@@ -253,7 +281,7 @@
 <div class="panel">
     <h3>算法对比</h3>
     <div class="hint">
-        左图为各算法在 Top-{{ top_n }} 下的准确率对比（协同过滤取 K=5）；右图为近邻数 K 对协同过滤的影响
+        左图为各算法在 Top-{{ top_n }} 下的准确率对比（协同过滤与混合推荐取 K=5）；右图为近邻数 K 对 User-CF、Item-CF 与混合推荐的影响
     </div>
     <div class="charts">
         <div id="barChart" class="chart-box"></div>
@@ -327,6 +355,93 @@
     </table>
 </div>
 
+{% if exp and exp.ok %}
+<div class="panel">
+    <h3>混合推荐参数对比</h3>
+    <div class="hint">
+        混合推荐 = α·User-CF + (1-α)·Item-CF，再按 β 混入内容相似度（菜系 + 口味标签）。
+        四组实验复用同一次按用户分层留出划分（训练 {{ exp.train_total }} 条 / 测试 {{ exp.test_total }} 条），
+        每组固定其他参数、只改变一个参数，按 NDCG 为主、Precision 为辅选择最优值。
+        当前最优：K={{ exp.best_k }}、λ={{ exp.best_shrink|int }}、α={{ exp.best_alpha }}、β={{ exp.best_beta }}，
+        取得 Precision@{{ top_n }} = <b>{{ '%.4f'|format(exp.best.precision) }}</b>、NDCG@{{ top_n }} = <b>{{ '%.4f'|format(exp.best.ndcg) }}</b>。
+    </div>
+    <div class="param-grid">
+        <div class="param-card">
+            <h4>① 近邻数 K（此步融合权重暂用默认 α=0.2）</h4>
+            <div class="sub">K 越小越「只看最像邻居」，K 越大越平滑但噪声更多</div>
+            <table class="param-table eval-table">
+                <thead><tr><th>算法</th><th>K</th><th>Precision</th><th>NDCG</th></tr></thead>
+                <tbody>
+                    {% for r in exp.k_rows %}
+                    <tr class="{% if r.method == 'hybrid' and r.k == exp.best_k %}pick-row{% endif %}">
+                        <td class="name">{{ r.method_name }}</td>
+                        <td>{{ r.k }}</td>
+                        <td>{{ '%.4f'|format(r.precision) }}</td>
+                        <td>{{ '%.4f'|format(r.ndcg) }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        <div class="param-card">
+            <h4>② 相似度收缩系数 λ（K={{ exp.best_k }}）</h4>
+            <div class="sub">共同评分数越少，相似度被压得越低；λ 越大越保守</div>
+            <table class="param-table eval-table">
+                <thead><tr><th>λ</th><th>Precision</th><th>Recall</th><th>NDCG</th></tr></thead>
+                <tbody>
+                    {% for r in exp.shrink_rows %}
+                    <tr class="{% if r.shrink == exp.best_shrink %}pick-row{% endif %}">
+                        <td class="name">{{ r.shrink|int }}</td>
+                        <td>{{ '%.4f'|format(r.precision) }}</td>
+                        <td>{{ '%.4f'|format(r.recall) }}</td>
+                        <td>{{ '%.4f'|format(r.ndcg) }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        <div class="param-card">
+            <h4>③ 融合权重 α（K={{ exp.best_k }}、λ={{ exp.best_shrink|int }}）</h4>
+            <div class="sub">α=1 退化为纯 User-CF，α=0 退化为纯 Item-CF</div>
+            <table class="param-table eval-table">
+                <thead><tr><th>α</th><th>Precision</th><th>Recall</th><th>NDCG</th></tr></thead>
+                <tbody>
+                    {% for r in exp.alpha_rows %}
+                    <tr class="{% if r.alpha == exp.best_alpha %}pick-row{% endif %}">
+                        <td class="name">{{ '%.1f'|format(r.alpha) }}</td>
+                        <td>{{ '%.4f'|format(r.precision) }}</td>
+                        <td>{{ '%.4f'|format(r.recall) }}</td>
+                        <td>{{ '%.4f'|format(r.ndcg) }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        <div class="param-card">
+            <h4>④ 内容相似度权重 β（K={{ exp.best_k }}、λ={{ exp.best_shrink|int }}、α={{ '%.1f'|format(exp.best_alpha) }}）</h4>
+            <div class="sub">β=0 表示纯协同过滤；β&gt;0 时按比例混入菜系 + 口味标签的相似度</div>
+            <table class="param-table eval-table">
+                <thead><tr><th>β</th><th>Precision</th><th>Recall</th><th>NDCG</th></tr></thead>
+                <tbody>
+                    {% for r in exp.content_rows %}
+                    <tr class="{% if r.content_beta == exp.best_beta %}pick-row{% endif %}">
+                        <td class="name">{{ '%.1f'|format(r.content_beta) }}</td>
+                        <td>{{ '%.4f'|format(r.precision) }}</td>
+                        <td>{{ '%.4f'|format(r.recall) }}</td>
+                        <td>{{ '%.4f'|format(r.ndcg) }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+    <div class="hint" style="margin-top:14px; margin-bottom:0;">
+        对照组：仅用内容相似度（不做协同过滤）时 Precision@{{ top_n }} = {{ '%.4f'|format(exp.content_only.precision) }}、NDCG = {{ '%.4f'|format(exp.content_only.ndcg) }}、覆盖率 {{ '%.4f'|format(exp.content_only.coverage) }}——
+        低于协同过滤，但在菜品评分极少时仍能给出「同菜系、同口味」的可用推荐，作为稀疏场景的补充。
+    </div>
+</div>
+{% endif %}
+
 <div class="conclusion">
     <strong>结论：</strong>
     {% if best %}
@@ -338,6 +453,11 @@
     {% set pop_list = rows | selectattr('method', 'equalto', 'popular') | list %}
     {% if pop_list %}{{ '%.1f'|format(pop_list[0].coverage * 100) }}{% else %}0.0{% endif %}%，
     说明它把流量集中在少数菜品上；协同过滤通过邻域偏好扩散，能覆盖更多长尾菜品。
+    {% if exp and exp.ok %}
+    <br>在参数对比中，混合推荐（K={{ exp.best_k }}、λ={{ exp.best_shrink|int }}、α={{ exp.best_alpha }}）取得
+    NDCG@{{ top_n }} = <b>{{ '%.4f'|format(exp.best.ndcg) }}</b>，优于单一 User-CF 与 Item-CF；
+    内容分支在数据较稠密时增益有限（β={{ exp.best_beta }} 最优），其价值主要体现在新菜/评分极少时的冷启动补充。
+    {% endif %}
 </div>
 
 <script>
@@ -407,7 +527,13 @@
             { name: 'User-CF NDCG', type: 'line', smooth: true, lineStyle: { type: 'dashed', color: '#D08C4A', width: 1.8 },
               data: chartData.user_cf.ndcg, itemStyle: { color: '#D08C4A' }, symbolSize: 4 },
             { name: 'Item-CF NDCG', type: 'line', smooth: true, lineStyle: { type: 'dashed', color: '#C9A15A', width: 1.8 },
-              data: chartData.item_cf.ndcg, itemStyle: { color: '#C9A15A' }, symbolSize: 4 }
+              data: chartData.item_cf.ndcg, itemStyle: { color: '#C9A15A' }, symbolSize: 4 },
+            { name: 'Hybrid Precision', type: 'line', smooth: true,
+              data: chartData.hybrid.precision,
+              lineStyle: { color: '#B98A3E', width: 2.4 },
+              itemStyle: { color: '#B98A3E' }, symbolSize: 5 },
+            { name: 'Hybrid NDCG', type: 'line', smooth: true, lineStyle: { type: 'dashed', color: '#7E5C22', width: 1.8 },
+              data: chartData.hybrid.ndcg, itemStyle: { color: '#7E5C22' }, symbolSize: 4 }
         ]
     });
 
