@@ -30,7 +30,8 @@ CREATE TABLE IF NOT EXISTS users (
     allergy TEXT COMMENT '过敏食材',
     hide_risk TINYINT(1) NOT NULL DEFAULT 0 COMMENT '是否在首页/推荐隐藏含过敏或忌口的美食',
     pref_cuisines VARCHAR(255) DEFAULT NULL COMMENT '偏好菜系（分类名，逗号分隔，最多 3 个）',
-    pref_tastes VARCHAR(255) DEFAULT NULL COMMENT '偏好口味标签（逗号分隔，最多 3 个）'
+    pref_tastes VARCHAR(255) DEFAULT NULL COMMENT '偏好口味标签（逗号分隔，最多 3 个）',
+    pref_onboarded TINYINT(1) NOT NULL DEFAULT 0 COMMENT '是否已看过首次偏好引导（保存或跳过）'
 ) COMMENT='用户表';
 
 -- 2. 分类表

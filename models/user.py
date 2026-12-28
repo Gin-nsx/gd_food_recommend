@@ -36,11 +36,14 @@ def create_user(username, password, role='user', merchant_address=None,
         cursor.execute(sql, (username, hashed_pw, role, merchant_address))
     else:
         sql = """
-            INSERT INTO users (username, password, role, is_active, pref_cuisines, pref_tastes)
-            VALUES (%s, %s, %s, TRUE, %s, %s)
+            INSERT INTO users (username, password, role, is_active,
+                               pref_cuisines, pref_tastes, pref_onboarded)
+            VALUES (%s, %s, %s, TRUE, %s, %s, %s)
         """
+        # 注册时已选偏好的视为完成引导；没选的首次进推荐页会收到引导卡片
+        onboarded = 1 if (pref_cuisines or pref_tastes) else 0
         cursor.execute(sql, (username, hashed_pw, role,
-                             pref_cuisines or None, pref_tastes or None))
+                             pref_cuisines or None, pref_tastes or None, onboarded))
 
     conn.commit()
     user_id = cursor.lastrowid

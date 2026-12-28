@@ -104,7 +104,7 @@ def update_preferences():
             cursor.execute("""
                 UPDATE users
                 SET allergy = %s, taboo = %s, hide_risk = %s,
-                    pref_cuisines = %s, pref_tastes = %s
+                    pref_cuisines = %s, pref_tastes = %s, pref_onboarded = 1
                 WHERE id = %s
             """, (allergy, taboo, hide_risk, pref_cuisines, pref_tastes, user_id))
         else:

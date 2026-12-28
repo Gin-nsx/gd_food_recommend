@@ -1,9 +1,14 @@
 # routes/recommend.py
 # 推荐系统路由：协同过滤 + 安全过滤 + 冷启动兜底 + 推荐理由
-from flask import Blueprint, render_template, session, redirect, url_for, request, abort
+import time
+
+from flask import (Blueprint, render_template, session, redirect, url_for,
+                   request, abort, flash)
 from utils.db import get_db_connection
-from utils.cf import MIN_RELEVANT, explain_candidates, similarity_label
-from utils.prefs import parse_csv, food_tastes, taste_match
+from utils.cf import (MIN_RELEVANT, explain_candidates, similarity_label,
+                      content_similarity_matrix)
+from utils.prefs import (CUISINES, TASTE_TAGS, parse_csv, food_tastes,
+                         taste_match, normalize_cuisines, normalize_tastes)
 
 recommend_bp = Blueprint('recommend', __name__)
 
@@ -28,18 +33,156 @@ COLD_TASTE_BOOST = 0.12
 WARM_CUISINE_BOOST = 0.25
 WARM_TASTE_BOOST = 0.10
 
+# 偏好来源的影响力度：
+#   explicit 用户主动设置 —— 全额生效；
+#   inferred 由评分/收藏/点赞/评论/浏览推断 —— 温启动只补半档、冷启动打六折；
+#   default  全站默认画像 —— 只用于冷启动轻度排序，不干预协同过滤结果。
+COLD_PREF_SCALE = {'explicit': 1.0, 'inferred': 0.6, 'default': 0.35}
+WARM_PREF_SCALE = {'explicit': 1.0, 'inferred': 0.5, 'default': 0.0}
 
-def get_user_prefs(user_id):
-    """读取用户正向口味偏好：偏好的菜系与口味标签"""
+# 新菜冷启动：内容特征召回 + 少量曝光位
+NEW_ITEM_MAX_RATINGS = 3      # 评分人数少于此值视为「新上架」
+NEW_ITEM_SLOTS = 4            # 推荐列表最多给新菜留几个曝光位
+NEW_ITEM_MIN_SIM = 0.35       # 新菜与用户喜欢菜品的最低内容相似度
+DEFAULT_PROFILE_TTL = 300     # 全站默认画像缓存时间（秒）
+BEHAVIOR_MIN_WEIGHT = 1.2     # 行为证据不足时不推断，避免过度解读一次浏览
+
+_DEFAULT_PROFILE_CACHE = {'at': 0.0, 'value': {'cuisines': [], 'tastes': []}}
+
+
+def _top_two(weights, order, ratio=0.35):
+    """从权重字典里取前 2 个（按权重降序，并列时按词表顺序）"""
+    if not weights:
+        return []
+    peak = max(weights.values())
+    picked = [k for k, v in weights.items()
+              if k in order and v >= peak * ratio]
+    picked.sort(key=lambda k: (-weights[k], order.index(k)))
+    return picked[:2]
+
+
+def _infer_prefs_from_behavior(cursor, user_id):
+    """隐式兴趣：无显式偏好时，从高分、收藏、点赞、评论、近期浏览推断口味"""
+    cursor.execute("""
+        SELECT f.name, COALESCE(c.name, ''), f.ingredients, f.description, SUM(t.w) AS w
+        FROM (
+            SELECT food_id, CASE WHEN score >= 4.5 THEN 1.3 ELSE 1.0 END AS w
+              FROM ratings WHERE user_id = %s AND score >= 4
+            UNION ALL
+            SELECT food_id, 0.9 FROM favorites WHERE user_id = %s
+            UNION ALL
+            SELECT food_id, 0.7 FROM likes WHERE user_id = %s
+            UNION ALL
+            SELECT food_id, 0.4 FROM comments WHERE user_id = %s
+            UNION ALL
+            SELECT food_id, 0.15 FROM histories
+              WHERE user_id = %s AND last_view_time >= DATE_SUB(NOW(), INTERVAL 90 DAY)
+        ) t
+        JOIN foods f ON f.id = t.food_id AND f.status = 'approved'
+        LEFT JOIN categories c ON c.id = f.category_id
+        GROUP BY f.id, f.name, c.name, f.ingredients, f.description
+    """, (user_id,) * 5)
+    cuisine_w, taste_w, total = {}, {}, 0.0
+    for name, cat, ingredients, description, w in cursor.fetchall():
+        w = float(w or 0)
+        if w <= 0:
+            continue
+        total += w
+        if cat:
+            cuisine_w[cat] = cuisine_w.get(cat, 0.0) + w
+        for tag in food_tastes(name, cat or '', ingredients or '', description or ''):
+            taste_w[tag] = taste_w.get(tag, 0.0) + w
+    if total < BEHAVIOR_MIN_WEIGHT:
+        return {'cuisines': [], 'tastes': []}
+    return {
+        'cuisines': _top_two(cuisine_w, CUISINES),
+        'tastes': _top_two(taste_w, TASTE_TAGS),
+    }
+
+
+def _default_profile():
+    """全站默认画像：全站高分菜品里占比最高的菜系与口味（无行为新用户兜底）"""
+    now = time.time()
+    cached = _DEFAULT_PROFILE_CACHE
+    if now - cached['at'] < DEFAULT_PROFILE_TTL and (
+            cached['value']['cuisines'] or cached['value']['tastes']):
+        return cached['value']
+
     conn = get_db_connection()
     cursor = conn.cursor()
-    cursor.execute("SELECT pref_cuisines, pref_tastes FROM users WHERE id = %s", (user_id,))
-    row = cursor.fetchone()
-    cursor.close()
-    conn.close()
-    if not row:
-        return {'cuisines': [], 'tastes': []}
-    return {'cuisines': parse_csv(row[0]), 'tastes': parse_csv(row[1])}
+    try:
+        cursor.execute("""
+            SELECT c.name, COUNT(*) AS cnt
+            FROM ratings r
+            JOIN foods f ON f.id = r.food_id
+            JOIN categories c ON c.id = f.category_id
+            WHERE r.score >= %s AND f.status = 'approved'
+            GROUP BY c.name
+            ORDER BY cnt DESC, c.name
+        """, (MIN_RELEVANT,))
+        cuisine_names = [r[0] for r in cursor.fetchall() if r[0] in CUISINES][:2]
+
+        cursor.execute("""
+            SELECT f.name, COALESCE(c.name, ''), f.ingredients, f.description, COUNT(*) AS cnt
+            FROM ratings r
+            JOIN foods f ON f.id = r.food_id
+            LEFT JOIN categories c ON c.id = f.category_id
+            WHERE r.score >= %s AND f.status = 'approved'
+            GROUP BY f.id, f.name, c.name, f.ingredients, f.description
+        """, (MIN_RELEVANT,))
+        taste_w = {}
+        for name, cat, ingredients, description, cnt in cursor.fetchall():
+            cnt = float(cnt or 0)
+            for tag in food_tastes(name, cat or '', ingredients or '', description or ''):
+                if tag in TASTE_TAGS:
+                    taste_w[tag] = taste_w.get(tag, 0.0) + cnt
+    finally:
+        cursor.close()
+        conn.close()
+
+    value = {
+        'cuisines': cuisine_names,
+        'tastes': _top_two(taste_w, TASTE_TAGS),
+    }
+    cached['at'] = now
+    cached['value'] = value
+    return value
+
+
+def get_user_prefs(user_id):
+    """读取用户口味画像：显式偏好 → 行为推断 → 全站默认画像
+
+    返回 {'cuisines', 'tastes', 'source', 'onboarded'}：
+      explicit  注册或个人中心主动设置
+      inferred  未设置时从高分/收藏/点赞/评论/近期浏览推断
+      default   无设置也无足够行为时的全站默认画像
+    """
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    try:
+        cursor.execute(
+            "SELECT pref_cuisines, pref_tastes, pref_onboarded FROM users WHERE id = %s",
+            (user_id,))
+        row = cursor.fetchone()
+        if not row:
+            return {'cuisines': [], 'tastes': [], 'source': 'none', 'onboarded': True}
+        cuisines = parse_csv(row[0])
+        tastes = parse_csv(row[1])
+        onboarded = bool(row[2])
+        if cuisines or tastes:
+            return {'cuisines': cuisines, 'tastes': tastes,
+                    'source': 'explicit', 'onboarded': True}
+        inferred = _infer_prefs_from_behavior(cursor, user_id)
+    finally:
+        cursor.close()
+        conn.close()
+
+    if inferred['cuisines'] or inferred['tastes']:
+        return {'cuisines': inferred['cuisines'], 'tastes': inferred['tastes'],
+                'source': 'inferred', 'onboarded': onboarded}
+    default = _default_profile()
+    return {'cuisines': default['cuisines'], 'tastes': default['tastes'],
+            'source': 'default', 'onboarded': onboarded}
 
 
 # ========== 冷启动参数 ==========
@@ -125,14 +268,15 @@ def get_hot_foods(limit=12, exclude_ids=None, prefs=None):
     # 没有偏好时 boost 恒为 1，排序与原来的纯口碑榜完全一致。
     pref_cuisines = (prefs or {}).get('cuisines') or []
     pref_tastes = (prefs or {}).get('tastes') or []
+    scale = COLD_PREF_SCALE.get((prefs or {}).get('source', 'explicit'), 1.0)
     for c in candidates:
         c_match = bool(pref_cuisines) and c['category_name'] in pref_cuisines
         t_match = taste_match(c['tastes'], pref_tastes)
         c['pref_match'] = ([c['category_name']] if c_match else []) + t_match
         boost = 1.0
         if c_match:
-            boost += COLD_CUISINE_BOOST
-        boost += COLD_TASTE_BOOST * min(2, len(t_match))
+            boost += COLD_CUISINE_BOOST * scale
+        boost += COLD_TASTE_BOOST * scale * min(2, len(t_match))
         c['rank_score'] = c['cold_score'] * boost
 
     def _is_bad(c):
@@ -406,6 +550,148 @@ def attach_reasons(foods, items, names):
     return foods
 
 
+def _fetch_new_dishes(limit=40):
+    """取「新上架」候选：评分人数少于 NEW_ITEM_MAX_RATINGS 的已上架菜品"""
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    try:
+        cursor.execute("""
+            SELECT f.id, f.name, f.price, f.avg_rating, f.like_count, f.image_url,
+                   COALESCE(u.merchant_name, u.username) AS merchant_name,
+                   COALESCE(c.name, '') AS category_name,
+                   (SELECT COUNT(*) FROM ratings r WHERE r.food_id = f.id) AS rating_count,
+                   f.ingredients, f.description
+            FROM foods f
+            LEFT JOIN users u ON f.merchant_id = u.id
+            LEFT JOIN categories c ON f.category_id = c.id
+            WHERE f.status = 'approved'
+            HAVING rating_count < %s
+            ORDER BY f.id DESC
+            LIMIT %s
+        """, (NEW_ITEM_MAX_RATINGS, limit))
+        rows = cursor.fetchall()
+    finally:
+        cursor.close()
+        conn.close()
+
+    return [{
+        'id': row[0], 'name': row[1], 'price': float(row[2]),
+        'avg_rating': float(row[3]) if row[3] else 0.0,
+        'like_count': row[4], 'image_url': row[5],
+        'merchant_name': row[6], 'category_name': row[7],
+        'rating_count': int(row[8] or 0),
+        'ingredients': row[9],
+        'tastes': food_tastes(row[1], row[7] or '', row[9] or '', row[10] or ''),
+    } for row in rows]
+
+
+def _make_new_food(d, is_taboo, match, reason):
+    """把新菜整理成模板可直接渲染的卡片字段"""
+    return {
+        'id': d['id'], 'name': d['name'], 'price': d['price'],
+        'avg_rating': d['avg_rating'], 'like_count': d['like_count'],
+        'image_url': d['image_url'], 'merchant_name': d['merchant_name'],
+        'category_name': d['category_name'], 'ingredients': d.get('ingredients'),
+        'rating_count': d['rating_count'], 'tastes': d['tastes'],
+        'is_taboo': is_taboo, 'reasons': [], 'pred_score': None,
+        'pref_note': None, 'pref_match': match, 'is_new': True,
+        'support': '🌱 新上架，暂无评价', 'new_reason': reason,
+    }
+
+
+def _new_dishes_for_cold(prefs, safety_info, limit=NEW_ITEM_SLOTS):
+    """冷启动新菜召回：按偏好菜系 + 口味标签匹配新上架菜品"""
+    cuisines = set((prefs or {}).get('cuisines') or [])
+    tastes = (prefs or {}).get('tastes') or []
+    if not cuisines and not tastes:
+        return []
+    dishes = _fetch_new_dishes()
+    if not dishes:
+        return []
+
+    matched = []
+    for d in dishes:
+        c_hit = d['category_name'] in cuisines
+        t_hit = taste_match(d['tastes'], tastes)
+        if not c_hit and not t_hit:
+            continue
+        score = (1.0 if c_hit else 0.0) + 0.6 * len(t_hit)
+        match = ([d['category_name']] if c_hit else []) + t_hit
+        matched.append((score, d['id'], d, match))
+    if not matched:
+        return []
+    matched.sort(key=lambda x: (-x[0], x[1]))
+    matched = matched[:limit]
+
+    safe_ids, taboo_tagged = apply_safety_filter([x[2]['id'] for x in matched], safety_info)
+    safe_set = set(safe_ids)
+    out = []
+    for _, _, d, match in matched:
+        if d['id'] not in safe_set:
+            continue
+        out.append(_make_new_food(
+            d, d['id'] in taboo_tagged, match,
+            '新上架 · 符合你的偏好：' + ' · '.join(match)))
+    return out
+
+
+def _new_dishes_for_warm(user_id, safety_info, limit=NEW_ITEM_SLOTS):
+    """温启动新菜召回：用内容相似度把新菜和用户喜欢过的菜做匹配"""
+    dishes = _fetch_new_dishes()
+    if not dishes:
+        return []
+
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    try:
+        cursor.execute("""
+            SELECT r.food_id, f.name
+            FROM ratings r JOIN foods f ON f.id = r.food_id
+            WHERE r.user_id = %s AND r.score >= 4 AND f.status = 'approved'
+            ORDER BY r.updated_at DESC, r.id DESC
+            LIMIT 24
+        """, (user_id,))
+        liked = [(int(r[0]), r[1]) for r in cursor.fetchall()]
+        cursor.execute("SELECT food_id FROM ratings WHERE user_id = %s", (user_id,))
+        rated_ids = {int(r[0]) for r in cursor.fetchall()}
+    finally:
+        cursor.close()
+        conn.close()
+
+    dishes = [d for d in dishes if d['id'] not in rated_ids]
+    if not dishes or not liked:
+        return []
+
+    liked_ids = [fid for fid, _ in liked]
+    liked_names = {fid: name for fid, name in liked}
+    ids = liked_ids + [d['id'] for d in dishes]
+    sim = content_similarity_matrix(ids)
+    n_l = len(liked_ids)
+
+    picked = []
+    for k, d in enumerate(dishes):
+        row = sim[n_l + k]
+        best_j = max(range(n_l), key=lambda j: row[j])
+        best_sim = float(row[best_j])
+        if best_sim < NEW_ITEM_MIN_SIM:
+            continue
+        reason = f"新上架 · 和你喜欢的「{liked_names[liked_ids[best_j]]}」口味接近"
+        picked.append((best_sim, d['id'], d, reason))
+    if not picked:
+        return []
+    picked.sort(key=lambda x: (-x[0], x[1]))
+    picked = picked[:limit]
+
+    safe_ids, taboo_tagged = apply_safety_filter([x[2]['id'] for x in picked], safety_info)
+    safe_set = set(safe_ids)
+    out = []
+    for _, _, d, reason in picked:
+        if d['id'] not in safe_set:
+            continue
+        out.append(_make_new_food(d, d['id'] in taboo_tagged, [], reason))
+    return out
+
+
 @recommend_bp.route('/recommend')
 def recommend_page():
     """
@@ -418,6 +704,11 @@ def recommend_page():
     safety_info = get_user_safety_info(user_id)
     taste = get_taste_profile(user_id)
     prefs = get_user_prefs(user_id)
+
+    # 首次使用引导：普通用户、没设过偏好、也没点过保存/跳过
+    show_onboarding = (session.get('role') == 'user'
+                       and prefs.get('source') != 'explicit'
+                       and not prefs.get('onboarded'))
 
     # 带推荐理由的候选列表：在线默认用混合推荐（User-CF + Item-CF 加权融合）
     items, cf_profile = explain_candidates(user_id, top_n=REC_MAX, k_neighbors=5)
@@ -433,12 +724,17 @@ def recommend_page():
         foods = attach_reasons(foods, items, names)
         foods = foods[:REC_MAX]
         _apply_warm_preference(foods, prefs)
+
+        # 新上架菜品没有评分可算，用内容相似度补充召回并留出少量曝光位
+        new_foods = _new_dishes_for_warm(user_id, safety_info)
+        foods = foods[:REC_MAX - len(new_foods)] + new_foods
     else:
+        new_foods = _new_dishes_for_cold(prefs, safety_info)
         # 多取一些再过滤：过敏/黑名单可能剔掉几条，避免过滤后只剩一小撮
         foods = get_hot_foods(limit=REC_MAX + 12, prefs=prefs)
         hot_ids = [f['id'] for f in foods]
         safe_ids, taboo_tagged = apply_safety_filter(hot_ids, safety_info)
-        foods = [f for f in foods if f['id'] in safe_ids][:REC_MAX]
+        foods = [f for f in foods if f['id'] in safe_ids][:REC_MAX - len(new_foods)]
         for f in foods:
             f['is_taboo'] = f['id'] in taboo_tagged
             f['reasons'] = []
@@ -450,6 +746,7 @@ def recommend_page():
                 f['support'] = f"🔥 {f['avg_rating']:.1f} 分 · {f['rating_count']} 人评价"
             else:
                 f['support'] = '🌱 新上架，暂无评价'
+        foods = foods + new_foods
 
     return render_template(
         'recommend.html',
@@ -459,6 +756,9 @@ def recommend_page():
         prefs=prefs,
         cf_profile=cf_profile,
         page_size=REC_PAGE_SIZE,
+        cuisines=CUISINES,
+        taste_tags=TASTE_TAGS,
+        show_onboarding=show_onboarding,
     )
 
 
@@ -466,14 +766,17 @@ def _apply_warm_preference(foods, prefs):
     """已有评分用户：在模型预测分上叠加少量偏好加分并重排，同时生成偏好理由
 
     加分幅度刻意小于模型分差（0.25 / 0.10），只用于把「口味对口」的菜往前挪半步，
-    不会让协同过滤的结果完全被偏好覆盖。
+    不会让协同过滤的结果完全被偏好覆盖。推断来源只按半档生效，默认画像不参与。
     """
+    source = (prefs or {}).get('source', 'explicit')
+    scale = WARM_PREF_SCALE.get(source, 1.0)
     cuisines = set(prefs.get('cuisines') or [])
     tastes = prefs.get('tastes') or []
+    label = '符合你的偏好：' if source == 'explicit' else '符合你的口味：'
     for f in foods:
         f['pref_note'] = None
         f['pref_match'] = []
-        if not cuisines and not tastes:
+        if scale <= 0 or (not cuisines and not tastes):
             continue
         c_match = bool(cuisines) and f.get('category_name') in cuisines
         t_match = taste_match(f.get('tastes') or [], tastes)
@@ -481,11 +784,53 @@ def _apply_warm_preference(foods, prefs):
         f['pref_match'] = matched
         if not matched:
             continue
-        f['pref_note'] = '符合你的偏好：' + ' · '.join(matched)
-        bonus = (WARM_CUISINE_BOOST if c_match else 0.0) + WARM_TASTE_BOOST * min(2, len(t_match))
+        f['pref_note'] = label + ' · '.join(matched)
+        bonus = scale * ((WARM_CUISINE_BOOST if c_match else 0.0)
+                         + WARM_TASTE_BOOST * min(2, len(t_match)))
         if f.get('pred_score') is not None:
             f['pred_score'] = round(min(5.0, float(f['pred_score']) + bonus), 2)
     foods.sort(key=lambda x: -(x.get('pred_score') or 0))
+
+
+@recommend_bp.route('/recommend/onboarding', methods=['POST'])
+def onboarding():
+    """首次使用偏好引导：保存偏好，或跳过（之后用推断画像/默认画像）"""
+    user_id = session.get('user_id')
+    if not user_id:
+        return redirect(url_for('auth.login_page', next=request.path))
+    if session.get('role') != 'user':
+        return redirect(url_for('recommend.recommend_page'))
+
+    action = request.form.get('action', 'save')
+    cuisines = ''
+    tastes = ''
+    if action != 'skip':
+        cuisines = normalize_cuisines(request.form.getlist('pref_cuisines'))
+        tastes = normalize_tastes(request.form.getlist('pref_tastes'))
+
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    try:
+        if cuisines or tastes:
+            cursor.execute("""
+                UPDATE users
+                SET pref_cuisines = %s, pref_tastes = %s, pref_onboarded = 1
+                WHERE id = %s
+            """, (cuisines, tastes, user_id))
+            flash('✅ 已保存口味偏好，推荐已按你的口味调整')
+        else:
+            cursor.execute(
+                "UPDATE users SET pref_onboarded = 1 WHERE id = %s", (user_id,))
+            flash('已跳过偏好设置，后续会用行为推断或默认口味画像为你推荐')
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        flash('❌ 保存失败，请稍后重试')
+    finally:
+        cursor.close()
+        conn.close()
+    return redirect(url_for('recommend.recommend_page'))
+
 
 @recommend_bp.route('/recommend/evaluate')
 def evaluate_page():

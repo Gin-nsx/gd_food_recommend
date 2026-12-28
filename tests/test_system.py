@@ -1894,6 +1894,177 @@ def pr09():
 
 
 # ---------------------------------------------------------------------------
+# J3. 首次偏好引导 / 隐式画像 / 新菜冷启动（中期之后继续完善）
+# ---------------------------------------------------------------------------
+def _new_tmp_user(name, cuisines='', tastes=''):
+    """新建一个临时普通用户，返回 id（用例结束用 _purge_user_ids 清掉）"""
+    create_user(name, PWD, 'user', pref_cuisines=cuisines, pref_tastes=tastes)
+    return find_user_by_username(name)['id']
+
+
+@case('CS-01', '冷启动引导', '新用户首次进入推荐页展示偏好引导且可跳过',
+      '无偏好新用户 GET /recommend 后 POST /recommend/onboarding（action=skip），再次访问',
+      '首次展示引导卡片；跳过后 pref_onboarded=1、偏好为空，页面改为默认画像且不再弹引导')
+def cs01():
+    name = f'__t_n1{STAMP}'
+    uid = _new_tmp_user(name)
+    try:
+        c = mk(uid, name, 'user')
+        body = html_of(c.get('/recommend'))
+        assert 'id="onboardingCard"' in body, '首次进入未展示偏好引导'
+        assert 'name="pref_cuisines"' in body and 'name="pref_tastes"' in body
+        assert '暂时跳过' in body
+        assert '<span class="t-label">默认</span>' in body
+
+        r = post(c, '/recommend/onboarding', {'action': 'skip'})
+        assert r.status_code == 302, r.status_code
+        assert '/recommend' in r.headers.get('Location', '')
+        row = sql_one("SELECT pref_cuisines, pref_tastes, pref_onboarded FROM users WHERE id=%s", (uid,))
+        assert row[2] == 1 and not row[0] and not row[1], row
+
+        body2 = html_of(mk(uid, name, 'user').get('/recommend'))
+        assert 'id="onboardingCard"' not in body2, '跳过后仍重复弹引导'
+        assert '<span class="t-label">默认</span>' in body2
+        assert '全站大众口味' in body2
+        return True, '首次展示引导卡片；跳过写 pref_onboarded=1，二次访问不再弹出'
+    finally:
+        _purge_user_ids([uid])
+
+
+@case('CS-02', '冷启动引导', '引导卡片保存偏好并入库',
+      'POST /recommend/onboarding（action=save）提交含非法值与超量的菜系/口味',
+      '仅保存前 3 个合法值，pref_onboarded=1，推荐页显示「偏好」画像条')
+def cs02():
+    name = f'__t_n2{STAMP}'
+    uid = _new_tmp_user(name)
+    try:
+        c = mk(uid, name, 'user')
+        r = post(c, '/recommend/onboarding', {
+            'action': 'save',
+            'pref_cuisines': ['广府菜', '潮汕菜', '火星菜系', '客家菜'],
+            'pref_tastes': ['鲜香', '清淡', '火星味'],
+        })
+        assert r.status_code == 302, r.status_code
+        row = sql_one("SELECT pref_cuisines, pref_tastes, pref_onboarded FROM users WHERE id=%s", (uid,))
+        assert row[0] == '广府菜,潮汕菜,客家菜', row[0]
+        assert row[1] == '鲜香,清淡', row[1]
+        assert row[2] == 1
+
+        body = html_of(mk(uid, name, 'user').get('/recommend'))
+        assert 'id="onboardingCard"' not in body
+        assert '<span class="t-label">偏好</span>' in body
+        assert '已用于推荐排序' in body
+        return True, f'入库 {row[0]} / {row[1]}，页面转为「偏好」画像'
+    finally:
+        _purge_user_ids([uid])
+
+
+@case('CS-03', '冷启动引导', '未设置偏好时从行为推断隐式兴趣',
+      '新用户给两道糖水甜品打 5 分并收藏，调用 get_user_prefs 并访问推荐页',
+      'source=inferred，菜系推断为糖水甜品、口味含甜润；页面显示「推断」画像')
+def cs03():
+    name = f'__t_i1{STAMP}'
+    uid = _new_tmp_user(name)
+    try:
+        rows = sql_rows("""SELECT f.id FROM foods f JOIN categories c ON c.id=f.category_id
+                           WHERE f.status='approved' AND c.name='糖水甜品' ORDER BY f.id LIMIT 2""")
+        assert len(rows) == 2, '数据不足，无法构造糖水偏好'
+        for (fid,) in rows:
+            sql_exec("INSERT INTO ratings (user_id, food_id, score) VALUES (%s,%s,5.0)", (uid, fid))
+            sql_exec("INSERT INTO favorites (user_id, food_id) VALUES (%s,%s)", (uid, fid))
+
+        from routes.recommend import get_user_prefs
+        p = get_user_prefs(uid)
+        assert p['source'] == 'inferred', p
+        assert p['cuisines'] and p['cuisines'][0] == '糖水甜品', p
+        assert '甜润' in p['tastes'], p
+
+        body = html_of(mk(uid, name, 'user').get('/recommend'))
+        assert '<span class="t-label">推断</span>' in body
+        assert '根据你的评分、收藏' in body
+        assert '糖水甜品' in body
+        return True, f"由 2 条高分+收藏推断为 {p['cuisines']} / {p['tastes']}"
+    finally:
+        _purge_user_ids([uid])
+
+
+@case('CS-04', '冷启动引导', '无设置无行为时使用全站默认画像',
+      '新建空白用户调用 get_user_prefs 并访问推荐页',
+      'source=default，菜系与口味均来自全站高分菜品且合法；页面标注「默认」画像')
+def cs04():
+    from routes.recommend import get_user_prefs
+    from utils.prefs import CUISINES, TASTE_TAGS
+    name = f'__t_d1{STAMP}'
+    uid = _new_tmp_user(name)
+    try:
+        p = get_user_prefs(uid)
+        assert p['source'] == 'default', p
+        assert p['cuisines'] and set(p['cuisines']) <= set(CUISINES), p
+        assert p['tastes'] and set(p['tastes']) <= set(TASTE_TAGS), p
+        assert p['onboarded'] is False
+
+        body = html_of(mk(uid, name, 'user').get('/recommend'))
+        assert '<span class="t-label">默认</span>' in body
+        assert '全站大众口味' in body
+        for c in p['cuisines']:
+            assert c in body
+        return True, f"默认画像 {p['cuisines']} / {p['tastes']}"
+    finally:
+        _purge_user_ids([uid])
+
+
+@case('CS-05', '冷启动引导', '新上架菜品按内容特征召回，且受过敏过滤约束',
+      '插入一道 0 评分的广府菜新菜，分别用「广府菜/鲜香」冷启动用户与给白切鸡高分的温启动用户访问推荐页，再给冷启动用户设鸡肉过敏',
+      '冷启动与温启动推荐页都出现新菜并标注「新上架」；设过敏后新菜被过滤')
+def cs05():
+    cat = sql_one("SELECT id FROM categories WHERE name='广府菜'")
+    assert cat, '缺少广府菜分类'
+    dish_name = f'__t_新菜{STAMP}白切鸡'
+    dish_id = sql_exec("""
+        INSERT INTO foods (name, merchant_id, category_id, price, ingredients, description, status)
+        VALUES (%s, %s, %s, 38.00, '鸡肉', '新派做法，清淡鲜香', 'approved')
+    """, (dish_name, M_ID, cat[0]))
+    cold_name = f'__t_cn{STAMP}'
+    warm_name = f'__t_wn{STAMP}'
+    cold_uid = warm_uid = None
+    try:
+        # 1) 冷启动：显式偏好 广府菜 / 鲜香
+        cold_uid = _new_tmp_user(cold_name, '广府菜', '鲜香')
+        body = html_of(mk(cold_uid, cold_name, 'user').get('/recommend'))
+        assert dish_name in body, '冷启动未召回新上架菜品'
+        assert '新上架' in body and '符合你的偏好' in body
+
+        # 2) 温启动：用户喜欢过白切鸡（广府菜）
+        warm_uid = _new_tmp_user(warm_name)
+        base = sql_one("""SELECT f.id, f.name FROM foods f JOIN categories c ON c.id=f.category_id
+                          WHERE f.status='approved' AND c.name='广府菜' AND f.id <> %s
+                            AND f.name LIKE '%%白切鸡%%' LIMIT 1""", (dish_id,))
+        assert base, '缺少白切鸡作为喜欢锚点'
+        extra = sql_one("""SELECT f.id FROM foods f WHERE f.status='approved'
+                           AND f.id NOT IN (%s, %s) ORDER BY f.id LIMIT 1""", (base[0], dish_id))
+        sql_exec("INSERT INTO ratings (user_id, food_id, score) VALUES (%s,%s,5.0)",
+                 (warm_uid, base[0]))
+        sql_exec("INSERT INTO ratings (user_id, food_id, score) VALUES (%s,%s,4.0)",
+                 (warm_uid, extra[0]))
+        body2 = html_of(mk(warm_uid, warm_name, 'user').get('/recommend'))
+        assert dish_name in body2, '温启动未召回新上架菜品'
+        assert '新上架' in body2, '温启动新菜缺少新上架标注'
+        assert base[1] in body2, '新菜理由未引用喜欢的参考菜'
+
+        # 3) 过敏过滤：新菜含鸡肉，设置过敏后不再出现
+        sql_exec("UPDATE users SET allergy='鸡肉' WHERE id=%s", (cold_uid,))
+        body3 = html_of(mk(cold_uid, cold_name, 'user').get('/recommend'))
+        assert dish_name not in body3, '含过敏原的新菜未被过滤'
+        return True, f'新菜 id={dish_id} 冷启动/温启动均被召回并标注新上架，过敏后已过滤'
+    finally:
+        if cold_uid:
+            _purge_user_ids([cold_uid])
+        if warm_uid:
+            _purge_user_ids([warm_uid])
+        sql_exec("DELETE FROM foods WHERE id=%s", (dish_id,))
+
+
+# ---------------------------------------------------------------------------
 # K. 性能
 # ---------------------------------------------------------------------------
 @case('PF-01', '性能', '首页响应时间', '连续请求 3 次取平均', '平均 < 800ms', kind='性能')

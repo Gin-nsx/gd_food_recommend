@@ -44,6 +44,54 @@
         margin-right: 2px;
     }
 
+    /* ===== 首次使用偏好引导 ===== */
+    .onboard-card {
+        padding: 20px 22px;
+        margin-bottom: 24px;
+        border-radius: var(--r-lg);
+        background: linear-gradient(135deg, rgba(162, 58, 37, .06), rgba(255, 255, 255, 0) 60%), var(--surface);
+        border: 1px solid rgba(162, 58, 37, .25);
+        box-shadow: var(--sh-1);
+    }
+    .onboard-card .ob-title {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        gap: 8px;
+        font-size: 16px;
+        font-weight: 700;
+        color: var(--ink);
+    }
+    .onboard-card .ob-title small { font-size: 12px; font-weight: 400; color: var(--ink-4); }
+    .onboard-card .ob-sub { margin: 4px 0 14px; font-size: 12.5px; color: var(--ink-3); }
+    .ob-block { margin-bottom: 12px; }
+    .ob-label { font-size: 11.5px; color: var(--ink-3); margin-bottom: 6px; letter-spacing: .04em; }
+    .ob-label small { color: var(--ink-4); margin-left: 4px; }
+    .ob-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+    .ob-chip { position: relative; cursor: pointer; }
+    .ob-chip input { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; }
+    .ob-chip span {
+        display: inline-block;
+        padding: 4px 11px;
+        border-radius: 99px;
+        border: 1px solid var(--line-2);
+        background: var(--surface);
+        font-size: 12px;
+        color: var(--ink-2);
+        transition: all .18s var(--ease);
+        line-height: 1.5;
+    }
+    .ob-chip:hover span { border-color: var(--brand); color: var(--brand); }
+    .ob-chip input:checked + span {
+        background: var(--brand-soft);
+        border-color: var(--brand);
+        color: var(--brand);
+        font-weight: 500;
+    }
+    .ob-chip input:focus-visible + span { outline: 2px solid var(--brand); outline-offset: 1px; }
+    .ob-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 14px; }
+    .ob-actions .ob-hint { font-size: 12px; color: var(--ink-4); }
+
     /* ===== 卡片上的预测分徽标 ===== */
     .food-card .pred-badge {
         position: absolute;
@@ -169,25 +217,75 @@
     <h1>猜你喜欢</h1>
     <p class="sub">
         {% if is_cold_start %}
-            {% if prefs and (prefs.cuisines or prefs.tastes) %}
+            {% if prefs.source == 'explicit' %}
                 已根据你选择的菜系与口味，在口碑榜的基础上优先推荐；给美食评分后，还会解锁更懂你的个性化推荐。
+            {% elif prefs.source == 'inferred' %}
+                还没设置偏好，先按你最近的评分、收藏与浏览推测口味，在口碑榜上优先推荐；可在个人中心设置更准确的偏好。
             {% else %}
-                新用户口碑推荐 —— 按加权评分挑出全站口碑最好的菜；给美食评分后，解锁专属个性化推荐。
+                新用户口碑推荐 —— 按加权评分挑出全站口碑最好的菜，并结合大众口味画像（{{ prefs.cuisines|join(' / ') }}）轻度排序；给美食评分后，解锁专属个性化推荐。
             {% endif %}
         {% else %}
-            根据你评过分的菜推断口味，融合「用户协同 + 物品协同」两路结果（算法：Hybrid，User-CF 权重 0.2），并按你设置的菜系与口味偏好微调排序。
+            根据你评过分的菜推断口味，融合「用户协同 + 物品协同」两路结果（算法：Hybrid，User-CF 权重 0.2），并按偏好微调排序；新上架菜品按口味相似度补充曝光。
         {% endif %}
     </p>
 </div>
 
+{% if show_onboarding %}
+<div class="onboard-card" id="onboardingCard">
+    <div class="ob-title">先选几个喜欢的口味？<small>可跳过，之后随时能在个人中心修改</small></div>
+    <p class="ob-sub">选好后，口碑榜会优先推荐你喜欢的菜系与口味；给美食评分后，还会解锁更懂你的个性化推荐。</p>
+    <form method="post" action="{{ url_for('recommend.onboarding') }}" id="onboardForm">
+        <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="action" value="save" id="obAction">
+        <div class="ob-block">
+            <div class="ob-label">喜欢的菜系 <small>最多选 3 个</small></div>
+            <div class="ob-chips" id="obCuisines">
+                {% for c in cuisines %}
+                <label class="ob-chip"><input type="checkbox" name="pref_cuisines" value="{{ c }}"><span>{{ c }}</span></label>
+                {% endfor %}
+            </div>
+        </div>
+        <div class="ob-block">
+            <div class="ob-label">喜欢的口味 <small>最多选 3 个</small></div>
+            <div class="ob-chips" id="obTastes">
+                {% for t in taste_tags %}
+                <label class="ob-chip"><input type="checkbox" name="pref_tastes" value="{{ t }}"><span>{{ t }}</span></label>
+                {% endfor %}
+            </div>
+        </div>
+        <div class="ob-actions">
+            <button type="submit" class="btn btn-primary" id="obSave">保存并开始推荐</button>
+            <button type="submit" class="btn btn-ghost" id="obSkip">暂时跳过</button>
+            <span class="ob-hint">不选也可以，直接跳过会用默认口味画像推荐</span>
+        </div>
+    </form>
+</div>
+{% endif %}
+
 {% if prefs and (prefs.cuisines or prefs.tastes) %}
 <div class="taste-bar">
+    {% if prefs.source == 'explicit' %}
     <span class="t-label">偏好</span>
     {% for c in prefs.cuisines %}<span class="taste-tag">{{ c }}</span>{% endfor %}
     {% for t in prefs.tastes %}<span class="taste-tag">{{ t }}</span>{% endfor %}
     <span class="t-item" style="color:var(--ink-4);font-size:12px;">
         已用于推荐排序，可在 <a href="{{ url_for('user.user_dashboard') }}" style="color:var(--brand);">个人中心</a> 修改
     </span>
+    {% elif prefs.source == 'inferred' %}
+    <span class="t-label">推断</span>
+    {% for c in prefs.cuisines %}<span class="taste-tag">{{ c }}</span>{% endfor %}
+    {% for t in prefs.tastes %}<span class="taste-tag">{{ t }}</span>{% endfor %}
+    <span class="t-item" style="color:var(--ink-4);font-size:12px;">
+        根据你的评分、收藏、点赞与浏览推测，<a href="{{ url_for('user.user_dashboard') }}" style="color:var(--brand);">去个人中心设置准确偏好</a>
+    </span>
+    {% else %}
+    <span class="t-label">默认</span>
+    {% for c in prefs.cuisines %}<span class="taste-tag">{{ c }}</span>{% endfor %}
+    {% for t in prefs.tastes %}<span class="taste-tag">{{ t }}</span>{% endfor %}
+    <span class="t-item" style="color:var(--ink-4);font-size:12px;">
+        尚未设置偏好，按全站大众口味作默认画像，<a href="{{ url_for('user.user_dashboard') }}" style="color:var(--brand);">去设置我的偏好</a>
+    </span>
+    {% endif %}
 </div>
 {% endif %}
 
@@ -234,6 +332,9 @@
             {% if food.reasons or food.support or food.pref_note %}
             <div class="why">
                 <div class="why-title">为什么推荐它</div>
+                {% if food.new_reason %}
+                <span class="why-chip"><span class="txt">{{ food.new_reason }}</span><span class="sim">新菜</span></span>
+                {% endif %}
                 {% if food.pref_note %}
                 <span class="why-chip pref"><span class="txt">{{ food.pref_note }}</span><span class="sim">偏好</span></span>
                 {% endif %}
@@ -275,6 +376,22 @@
 {% endif %}
 
 <script>
+    (function () {
+        var form = document.getElementById('onboardForm');
+        if (!form) return;
+        var action = document.getElementById('obAction');
+        var skip = document.getElementById('obSkip');
+        skip.addEventListener('click', function () { action.value = 'skip'; });
+        ['obCuisines', 'obTastes'].forEach(function (id) {
+            var box = document.getElementById(id);
+            box.addEventListener('change', function (e) {
+                if (box.querySelectorAll('input:checked').length > 3) {
+                    e.target.checked = false;
+                }
+            });
+        });
+    })();
+
     (function () {
         var btn = document.getElementById('loadMoreBtn');
         var info = document.getElementById('lmInfo');
