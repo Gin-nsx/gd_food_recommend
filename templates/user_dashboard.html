@@ -404,11 +404,19 @@
             </div>
         </div>
 
-        <label class="switch-row" for="hideRiskInput">
-            <input type="checkbox" id="hideRiskInput" {% if user.hide_risk %}checked{% endif %}>
+        <label class="switch-row" for="hideAllergyInput">
+            <input type="checkbox" id="hideAllergyInput" {% if user.hide_allergy %}checked{% endif %}>
             <span class="switch-text">
-                在首页和推荐里隐藏含过敏 / 忌口的美食
-                <small>不勾选时只作标记提醒，仍可在首页看到；勾选后这类美食不再出现。</small>
+                在首页隐藏含过敏食材的美食
+                <small>不勾选时首页只做标记提醒；推荐结果出于安全考虑，始终不会推荐含过敏原的菜品。</small>
+            </span>
+        </label>
+
+        <label class="switch-row" for="hideTabooInput">
+            <input type="checkbox" id="hideTabooInput" {% if user.hide_taboo %}checked{% endif %}>
+            <span class="switch-text">
+                在首页和推荐里隐藏含忌口食材的美食
+                <small>不勾选时只作标记提醒，仍可能出现；勾选后这类美食在首页和推荐中都不再出现。</small>
             </span>
         </label>
 
@@ -478,7 +486,8 @@
     document.getElementById('savePrefBtn').addEventListener('click', function () {
         var allergy = document.getElementById('allergyInput').value.trim();
         var taboo = document.getElementById('tabooInput').value.trim();
-        var hideRisk = document.getElementById('hideRiskInput').checked ? 1 : 0;
+        var hideAllergy = document.getElementById('hideAllergyInput').checked ? 1 : 0;
+        var hideTaboo = document.getElementById('hideTabooInput').checked ? 1 : 0;
         var msg = document.getElementById('prefMessage');
         var cuisines = [];
         var tastes = [];
@@ -490,7 +499,8 @@
             headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
             body: 'allergy=' + encodeURIComponent(allergy)
                 + '&taboo=' + encodeURIComponent(taboo)
-                + '&hide_risk=' + hideRisk
+                + '&hide_allergy=' + hideAllergy
+                + '&hide_taboo=' + hideTaboo
                 + '&pref_cuisines=' + encodeURIComponent(cuisines.join(','))
                 + '&pref_tastes=' + encodeURIComponent(tastes.join(','))
         })

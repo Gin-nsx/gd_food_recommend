@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-29 11:03:36",
+  "generated_at": "2026-12-29 14:34:59",
   "env": {
     "python": "3.14.7",
     "flask": "3.1.3",
@@ -7,8 +7,8 @@
     "base_url": "Flask test_client（不走网络）"
   },
   "summary": {
-    "total": 154,
-    "passed": 154,
+    "total": 156,
+    "passed": 156,
     "failed": 0,
     "errors": 0,
     "pass_rate": 100.0,
@@ -16,75 +16,75 @@
       "认证与账号": {
         "total": 14,
         "passed": 14,
-        "cost": 1784.0000000000002
+        "cost": 1811.5999999999997
       },
       "页面与权限": {
         "total": 23,
         "passed": 23,
-        "cost": 2709.1
+        "cost": 2417.2999999999997
       },
       "安全防护": {
         "total": 13,
         "passed": 13,
-        "cost": 744.6999999999999
+        "cost": 698.9
       },
       "美食业务": {
-        "total": 24,
-        "passed": 24,
-        "cost": 2322.2
+        "total": 25,
+        "passed": 25,
+        "cost": 2409.1000000000004
       },
       "推荐算法": {
-        "total": 13,
-        "passed": 13,
-        "cost": 2306.1000000000004
+        "total": 14,
+        "passed": 14,
+        "cost": 2023.9
       },
       "每日热榜": {
         "total": 6,
         "passed": 6,
-        "cost": 778.6
+        "cost": 735.3
       },
       "搜索功能": {
         "total": 5,
         "passed": 5,
-        "cost": 227.9
+        "cost": 171.5
       },
       "商家端": {
         "total": 8,
         "passed": 8,
-        "cost": 1007.4999999999999
+        "cost": 1025.6000000000001
       },
       "管理端": {
         "total": 10,
         "passed": 10,
-        "cost": 700.4
+        "cost": 657.6000000000001
       },
       "站内消息": {
         "total": 6,
         "passed": 6,
-        "cost": 603.3000000000001
+        "cost": 624.4000000000001
       },
       "异常边界": {
         "total": 9,
         "passed": 9,
-        "cost": 523.3
+        "cost": 450.40000000000003
       },
       "偏好与融合": {
         "total": 12,
         "passed": 12,
-        "cost": 1726.2
+        "cost": 1651.0
       },
       "冷启动引导": {
         "total": 6,
         "passed": 6,
-        "cost": 6328.9
+        "cost": 5574.700000000001
       },
       "性能": {
         "total": 5,
         "passed": 5,
-        "cost": 1836.7
+        "cost": 1660.6999999999998
       }
     },
-    "total_cost_ms": 23598.9
+    "total_cost_ms": 21912.0
   },
   "results": [
     {
@@ -95,7 +95,7 @@
       "expected": "302 跳转首页，会话写入 user_id/role",
       "actual": "302 → /，会话 user_id 正确",
       "status": "passed",
-      "cost_ms": 286.9,
+      "cost_ms": 299.2,
       "kind": "功能"
     },
     {
@@ -106,7 +106,7 @@
       "expected": "302 回登录页并提示「用户名或密码错误」",
       "actual": "停留在登录页并提示用户名或密码错误",
       "status": "passed",
-      "cost_ms": 165.7,
+      "cost_ms": 159.6,
       "kind": "功能"
     },
     {
@@ -117,7 +117,7 @@
       "expected": "提示与密码错误相同，不暴露账号是否存在",
       "actual": "统一提示，未泄露账号是否存在",
       "status": "passed",
-      "cost_ms": 26.6,
+      "cost_ms": 28.6,
       "kind": "功能"
     },
     {
@@ -128,7 +128,7 @@
       "expected": "跳转登录页，数据库新增该账号",
       "actual": "注册成功，role=user",
       "status": "passed",
-      "cost_ms": 168.9,
+      "cost_ms": 192.7,
       "kind": "功能"
     },
     {
@@ -139,7 +139,7 @@
       "expected": "账号创建成功，merchant_status=pending",
       "actual": "role=merchant，merchant_status=pending",
       "status": "passed",
-      "cost_ms": 179.6,
+      "cost_ms": 222.3,
       "kind": "功能"
     },
     {
@@ -150,7 +150,7 @@
       "expected": "不创建账号，提示需要填写店铺地址",
       "actual": "未创建账号，提示需填写店铺地址",
       "status": "passed",
-      "cost_ms": 31.9,
+      "cost_ms": 21.8,
       "kind": "功能"
     },
     {
@@ -161,7 +161,7 @@
       "expected": "账号建成普通用户，不能提权",
       "actual": "role 被强制写成 user",
       "status": "passed",
-      "cost_ms": 193.6,
+      "cost_ms": 200.4,
       "kind": "功能"
     },
     {
@@ -172,7 +172,7 @@
       "expected": "提示用户名已存在，不产生第二个账号",
       "actual": "提示用户名已存在，账号数仍为 1",
       "status": "passed",
-      "cost_ms": 55.9,
+      "cost_ms": 48.3,
       "kind": "功能"
     },
     {
@@ -194,7 +194,7 @@
       "expected": "不创建账号，提示用户名 2-20 位",
       "actual": "注册被拒，提示用户名长度要求",
       "status": "passed",
-      "cost_ms": 28.3,
+      "cost_ms": 27.6,
       "kind": "功能"
     },
     {
@@ -205,7 +205,7 @@
       "expected": "session 的 role 与账号一致",
       "actual": "admin / merchant 会话角色均正确",
       "status": "passed",
-      "cost_ms": 284.1,
+      "cost_ms": 283.3,
       "kind": "功能"
     },
     {
@@ -216,7 +216,7 @@
       "expected": "302 回登录页，会话内 user_id 被清除",
       "actual": "会话已清空",
       "status": "passed",
-      "cost_ms": 1.4,
+      "cost_ms": 1.6,
       "kind": "功能"
     },
     {
@@ -227,7 +227,7 @@
       "expected": "第 6 次提示「次数过多」，暂时锁定",
       "actual": "第 6 次被锁定并提示等待时间",
       "status": "passed",
-      "cost_ms": 135.0,
+      "cost_ms": 121.5,
       "kind": "功能"
     },
     {
@@ -238,7 +238,7 @@
       "expected": "提示账号已被禁用，会话不建立",
       "actual": "登录被拒，提示账号已禁用",
       "status": "passed",
-      "cost_ms": 198.3,
+      "cost_ms": 176.9,
       "kind": "功能"
     },
     {
@@ -249,7 +249,7 @@
       "expected": "返回 200",
       "actual": "200",
       "status": "passed",
-      "cost_ms": 102.5,
+      "cost_ms": 75.7,
       "kind": "功能"
     },
     {
@@ -282,7 +282,7 @@
       "expected": "返回 302",
       "actual": "302",
       "status": "passed",
-      "cost_ms": 1.1,
+      "cost_ms": 1.3,
       "kind": "功能"
     },
     {
@@ -293,7 +293,7 @@
       "expected": "返回 302",
       "actual": "302",
       "status": "passed",
-      "cost_ms": 0.8,
+      "cost_ms": 0.9,
       "kind": "功能"
     },
     {
@@ -304,7 +304,7 @@
       "expected": "返回 302",
       "actual": "302",
       "status": "passed",
-      "cost_ms": 1.1,
+      "cost_ms": 0.9,
       "kind": "功能"
     },
     {
@@ -326,7 +326,7 @@
       "expected": "返回 200",
       "actual": "200",
       "status": "passed",
-      "cost_ms": 70.9,
+      "cost_ms": 46.3,
       "kind": "功能"
     },
     {
@@ -337,7 +337,7 @@
       "expected": "返回 200",
       "actual": "200",
       "status": "passed",
-      "cost_ms": 63.8,
+      "cost_ms": 59.1,
       "kind": "功能"
     },
     {
@@ -348,7 +348,7 @@
       "expected": "返回 200",
       "actual": "200",
       "status": "passed",
-      "cost_ms": 69.0,
+      "cost_ms": 69.2,
       "kind": "功能"
     },
     {
@@ -359,7 +359,7 @@
       "expected": "返回 200",
       "actual": "200",
       "status": "passed",
-      "cost_ms": 62.7,
+      "cost_ms": 51.1,
       "kind": "功能"
     },
     {
@@ -370,7 +370,7 @@
       "expected": "返回 200",
       "actual": "200",
       "status": "passed",
-      "cost_ms": 60.6,
+      "cost_ms": 66.9,
       "kind": "功能"
     },
     {
@@ -381,7 +381,7 @@
       "expected": "返回 200",
       "actual": "200",
       "status": "passed",
-      "cost_ms": 337.3,
+      "cost_ms": 274.2,
       "kind": "功能"
     },
     {
@@ -392,7 +392,7 @@
       "expected": "返回 200",
       "actual": "200",
       "status": "passed",
-      "cost_ms": 102.1,
+      "cost_ms": 86.4,
       "kind": "功能"
     },
     {
@@ -403,7 +403,7 @@
       "expected": "返回 200",
       "actual": "200",
       "status": "passed",
-      "cost_ms": 68.1,
+      "cost_ms": 54.0,
       "kind": "功能"
     },
     {
@@ -414,7 +414,7 @@
       "expected": "返回 200",
       "actual": "200",
       "status": "passed",
-      "cost_ms": 76.3,
+      "cost_ms": 63.7,
       "kind": "功能"
     },
     {
@@ -425,7 +425,7 @@
       "expected": "返回 200",
       "actual": "200",
       "status": "passed",
-      "cost_ms": 55.6,
+      "cost_ms": 56.3,
       "kind": "功能"
     },
     {
@@ -436,7 +436,7 @@
       "expected": "返回 200",
       "actual": "200",
       "status": "passed",
-      "cost_ms": 1438.1,
+      "cost_ms": 1336.9,
       "kind": "功能"
     },
     {
@@ -447,7 +447,7 @@
       "expected": "返回 302",
       "actual": "302",
       "status": "passed",
-      "cost_ms": 1.4,
+      "cost_ms": 1.2,
       "kind": "功能"
     },
     {
@@ -458,7 +458,7 @@
       "expected": "200，含菜名与评分控件",
       "actual": "200，详情页正常",
       "status": "passed",
-      "cost_ms": 158.5,
+      "cost_ms": 137.2,
       "kind": "功能"
     },
     {
@@ -469,7 +469,7 @@
       "expected": "403 且显示中文无权限页",
       "actual": "403 + 中文错误页",
       "status": "passed",
-      "cost_ms": 32.5,
+      "cost_ms": 30.1,
       "kind": "功能"
     },
     {
@@ -480,7 +480,7 @@
       "expected": "404 且为中文页，不是 Flask 默认英文页",
       "actual": "404 + 中文错误页",
       "status": "passed",
-      "cost_ms": 1.8,
+      "cost_ms": 1.3,
       "kind": "功能"
     },
     {
@@ -491,7 +491,7 @@
       "expected": "405 且显示中文提示",
       "actual": "405 + 中文错误页",
       "status": "passed",
-      "cost_ms": 1.5,
+      "cost_ms": 1.2,
       "kind": "功能"
     },
     {
@@ -502,7 +502,7 @@
       "expected": "不执行登录，302 回原页",
       "actual": "请求被拦，未建立会话",
       "status": "passed",
-      "cost_ms": 1.5,
+      "cost_ms": 1.6,
       "kind": "功能"
     },
     {
@@ -524,7 +524,7 @@
       "expected": "HTTP 400，JSON success=false",
       "actual": "400 + {\"success\": false}",
       "status": "passed",
-      "cost_ms": 0.9,
+      "cost_ms": 0.8,
       "kind": "功能"
     },
     {
@@ -535,7 +535,7 @@
       "expected": "返回 200 且 success=true",
       "actual": "200，评分成功",
       "status": "passed",
-      "cost_ms": 29.9,
+      "cost_ms": 17.9,
       "kind": "功能"
     },
     {
@@ -546,7 +546,7 @@
       "expected": "登录成功但跳到站内首页，不是 evil.com",
       "actual": "Location=/",
       "status": "passed",
-      "cost_ms": 129.5,
+      "cost_ms": 142.7,
       "kind": "功能"
     },
     {
@@ -557,7 +557,7 @@
       "expected": "登录后直接跳到该站内地址",
       "actual": "Location=/admin/dashboard",
       "status": "passed",
-      "cost_ms": 145.6,
+      "cost_ms": 138.9,
       "kind": "功能"
     },
     {
@@ -568,7 +568,7 @@
       "expected": "返回按钮仍指向站内首页",
       "actual": "返回按钮 href=/",
       "status": "passed",
-      "cost_ms": 123.1,
+      "cost_ms": 114.0,
       "kind": "功能"
     },
     {
@@ -579,7 +579,7 @@
       "expected": "登录失败，不泄露数据",
       "actual": "注入串被当作普通用户名处理",
       "status": "passed",
-      "cost_ms": 32.1,
+      "cost_ms": 33.7,
       "kind": "功能"
     },
     {
@@ -590,7 +590,7 @@
       "expected": "页面出现转义后的实体，不出现可执行脚本",
       "actual": "输出已转义",
       "status": "passed",
-      "cost_ms": 34.6,
+      "cost_ms": 17.4,
       "kind": "功能"
     },
     {
@@ -601,7 +601,7 @@
       "expected": "以 scrypt/pbkdf2 哈希存储，不含明文",
       "actual": "哈希前缀 scrypt:32768:8:1…",
       "status": "passed",
-      "cost_ms": 31.3,
+      "cost_ms": 14.0,
       "kind": "功能"
     },
     {
@@ -612,7 +612,7 @@
       "expected": "只有 user_id/username/role，无 password",
       "actual": "会话键：['_flashes', 'role', 'user_id', 'username']",
       "status": "passed",
-      "cost_ms": 141.4,
+      "cost_ms": 139.4,
       "kind": "功能"
     },
     {
@@ -623,7 +623,7 @@
       "expected": "页面不含 Traceback / SQL 语句等内部细节",
       "actual": "无技术细节泄露",
       "status": "passed",
-      "cost_ms": 46.8,
+      "cost_ms": 61.7,
       "kind": "功能"
     },
     {
@@ -634,7 +634,7 @@
       "expected": "405，防止被 <img> 之类的 GET 请求强制下线",
       "actual": "GET 请求被拒绝（405）",
       "status": "passed",
-      "cost_ms": 26.7,
+      "cost_ms": 15.5,
       "kind": "功能"
     },
     {
@@ -645,7 +645,7 @@
       "expected": "200，success=true，数据库中新增评分记录",
       "actual": "评分写入成功",
       "status": "passed",
-      "cost_ms": 47.9,
+      "cost_ms": 54.5,
       "kind": "功能"
     },
     {
@@ -667,7 +667,7 @@
       "expected": "400，提示评分必须是 1-5 分",
       "actual": "400，参数校验生效",
       "status": "passed",
-      "cost_ms": 0.9,
+      "cost_ms": 1.0,
       "kind": "功能"
     },
     {
@@ -678,7 +678,7 @@
       "expected": "记录数不变，分值被覆盖为 3",
       "actual": "记录数不变，分值已更新",
       "status": "passed",
-      "cost_ms": 96.3,
+      "cost_ms": 102.0,
       "kind": "功能"
     },
     {
@@ -689,7 +689,7 @@
       "expected": "两者一致",
       "actual": "avg_rating=3.50",
       "status": "passed",
-      "cost_ms": 49.3,
+      "cost_ms": 41.4,
       "kind": "功能"
     },
     {
@@ -700,7 +700,7 @@
       "expected": "第一次 liked=true，第二次 liked=false，计数回到原值",
       "actual": "点赞计数 30 → 31 → 30",
       "status": "passed",
-      "cost_ms": 110.6,
+      "cost_ms": 90.7,
       "kind": "功能"
     },
     {
@@ -711,7 +711,7 @@
       "expected": "收藏页出现该菜，取消后记录消失",
       "actual": "收藏生效，取消后记录已删除",
       "status": "passed",
-      "cost_ms": 173.1,
+      "cost_ms": 165.4,
       "kind": "功能"
     },
     {
@@ -722,7 +722,7 @@
       "expected": "接口返回 success，评论列表接口能查到该内容",
       "actual": "评论已入库且出现在列表接口",
       "status": "passed",
-      "cost_ms": 98.2,
+      "cost_ms": 84.6,
       "kind": "功能"
     },
     {
@@ -733,7 +733,7 @@
       "expected": "400，提示最多 500 字",
       "actual": "400，长度校验生效",
       "status": "passed",
-      "cost_ms": 2.1,
+      "cost_ms": 1.6,
       "kind": "功能"
     },
     {
@@ -744,7 +744,7 @@
       "expected": "400，提示内容不能为空",
       "actual": "400",
       "status": "passed",
-      "cost_ms": 1.2,
+      "cost_ms": 1.1,
       "kind": "功能"
     },
     {
@@ -755,7 +755,7 @@
       "expected": "histories 表出现该用户与菜品的记录",
       "actual": "浏览记录已写入",
       "status": "passed",
-      "cost_ms": 159.2,
+      "cost_ms": 142.2,
       "kind": "功能"
     },
     {
@@ -766,7 +766,7 @@
       "expected": "该记录被删除",
       "actual": "记录已删除",
       "status": "passed",
-      "cost_ms": 86.6,
+      "cost_ms": 75.9,
       "kind": "功能"
     },
     {
@@ -777,7 +777,7 @@
       "expected": "该用户历史记录归零",
       "actual": "历史记录已清空",
       "status": "passed",
-      "cost_ms": 189.1,
+      "cost_ms": 159.6,
       "kind": "功能"
     },
     {
@@ -788,7 +788,7 @@
       "expected": "数据库 allergy/taboo 与提交值一致",
       "actual": "偏好已保存",
       "status": "passed",
-      "cost_ms": 45.8,
+      "cost_ms": 30.9,
       "kind": "功能"
     },
     {
@@ -799,7 +799,7 @@
       "expected": "users.hide_risk 变为 1",
       "actual": "hide_risk=1 已保存",
       "status": "passed",
-      "cost_ms": 57.1,
+      "cost_ms": 52.5,
       "kind": "功能"
     },
     {
@@ -810,7 +810,7 @@
       "expected": "加入后记录存在，移除后消失",
       "actual": "加入与移除均生效",
       "status": "passed",
-      "cost_ms": 117.5,
+      "cost_ms": 101.5,
       "kind": "功能"
     },
     {
@@ -819,9 +819,9 @@
       "title": "举报美食成功",
       "steps": "对某道菜提交举报原因",
       "expected": "接口 success，reports 表新增 pending 记录",
-      "actual": "举报单 #23 已创建",
+      "actual": "举报单 #25 已创建",
       "status": "passed",
-      "cost_ms": 55.1,
+      "cost_ms": 60.0,
       "kind": "功能"
     },
     {
@@ -832,7 +832,7 @@
       "expected": "提示已举报过，不产生第二条待处理记录",
       "actual": "重复举报被拦下",
       "status": "passed",
-      "cost_ms": 21.3,
+      "cost_ms": 34.0,
       "kind": "功能"
     },
     {
@@ -843,7 +843,7 @@
       "expected": "reports 表新增 comment_id 记录",
       "actual": "评论举报已创建",
       "status": "passed",
-      "cost_ms": 29.3,
+      "cost_ms": 29.0,
       "kind": "功能"
     },
     {
@@ -854,7 +854,7 @@
       "expected": "400，提示原因不能为空",
       "actual": "400",
       "status": "passed",
-      "cost_ms": 1.5,
+      "cost_ms": 1.7,
       "kind": "功能"
     },
     {
@@ -865,7 +865,7 @@
       "expected": "400，提示最多 255 字",
       "actual": "400",
       "status": "passed",
-      "cost_ms": 1.3,
+      "cost_ms": 1.7,
       "kind": "功能"
     },
     {
@@ -876,7 +876,7 @@
       "expected": "页面出现举报原因与「待处理」状态",
       "actual": "举报与状态均展示",
       "status": "passed",
-      "cost_ms": 31.0,
+      "cost_ms": 44.2,
       "kind": "功能"
     },
     {
@@ -887,7 +887,7 @@
       "expected": "提示旧密码不正确，密码未变",
       "actual": "提示旧密码错误，未修改",
       "status": "passed",
-      "cost_ms": 222.7,
+      "cost_ms": 207.4,
       "kind": "功能"
     },
     {
@@ -896,9 +896,20 @@
       "title": "修改密码成功后新密码可登录",
       "steps": "改密为新密码后用新密码登录，再改回原密码",
       "expected": "新密码登录成功，旧密码失效",
-      "actual": "新密码登录成功，已恢复原密码",
+      "actual": "新密码成功登录，已恢复原密码",
       "status": "passed",
-      "cost_ms": 723.9,
+      "cost_ms": 689.2,
+      "kind": "功能"
+    },
+    {
+      "id": "FD-25",
+      "module": "美食业务",
+      "title": "过敏与忌口隐藏开关可独立勾选",
+      "steps": "POST /user/update_preferences 只勾 hide_allergy=1，再只勾 hide_taboo=1",
+      "expected": "两个开关分别入库，页面回显与保存值一致",
+      "actual": "仅过敏→1/1/0，仅忌口→1/0/1，页面回显各自独立",
+      "status": "passed",
+      "cost_ms": 235.8,
       "kind": "功能"
     },
     {
@@ -907,9 +918,9 @@
       "title": "个性化推荐有结果",
       "steps": "以有 12 条评分的用户访问 /recommend",
       "expected": "返回 200 且卡片数 ≥ 12",
-      "actual": "41 张推荐卡片",
+      "actual": "48 张推荐卡片",
       "status": "passed",
-      "cost_ms": 304.5,
+      "cost_ms": 300.5,
       "kind": "功能"
     },
     {
@@ -920,7 +931,7 @@
       "expected": "交集为空",
       "actual": "无重复推荐",
       "status": "passed",
-      "cost_ms": 318.8,
+      "cost_ms": 263.6,
       "kind": "功能"
     },
     {
@@ -931,7 +942,7 @@
       "expected": "不出现「相似度 0.xx」这类原始数值",
       "actual": "理由条使用「很接近/比较接近」等表述",
       "status": "passed",
-      "cost_ms": 279.0,
+      "cost_ms": 279.5,
       "kind": "功能"
     },
     {
@@ -940,9 +951,9 @@
       "title": "首屏 12 条并提供加载更多",
       "steps": "检查卡片数与底部按钮",
       "expected": "卡片 > 12 张，超出部分隐藏，按钮显示剩余数量",
-      "actual": "共 41 张，首屏 12 张，隐藏 29 张",
+      "actual": "共 48 张，首屏 12 张，隐藏 36 张",
       "status": "passed",
-      "cost_ms": 261.6,
+      "cost_ms": 269.8,
       "kind": "功能"
     },
     {
@@ -953,7 +964,7 @@
       "expected": "卡片评分全部 ≥ 3.5",
       "actual": "48 条推荐最低 3.5 分",
       "status": "passed",
-      "cost_ms": 306.5,
+      "cost_ms": 233.5,
       "kind": "功能"
     },
     {
@@ -964,7 +975,7 @@
       "expected": "页面不出现这些菜",
       "actual": "已排除 21 道低分高票菜（页面 48 道）",
       "status": "passed",
-      "cost_ms": 285.6,
+      "cost_ms": 222.4,
       "kind": "功能"
     },
     {
@@ -975,7 +986,7 @@
       "expected": "该菜被剔除，不进入推荐结果",
       "actual": "花生菜 #6 已被过滤",
       "status": "passed",
-      "cost_ms": 58.2,
+      "cost_ms": 37.6,
       "kind": "功能"
     },
     {
@@ -986,7 +997,7 @@
       "expected": "该菜不出现在安全列表中",
       "actual": "菜品 #13 已被过滤",
       "status": "passed",
-      "cost_ms": 27.9,
+      "cost_ms": 14.3,
       "kind": "功能"
     },
     {
@@ -997,7 +1008,7 @@
       "expected": "该商家的菜全部不出现",
       "actual": "商家 #2 的菜被整体过滤",
       "status": "passed",
-      "cost_ms": 48.5,
+      "cost_ms": 41.6,
       "kind": "功能"
     },
     {
@@ -1008,7 +1019,7 @@
       "expected": "该菜不在安全列表中",
       "actual": "忌口「排骨」：未开启保留并标注，开启后过滤",
       "status": "passed",
-      "cost_ms": 83.9,
+      "cost_ms": 42.8,
       "kind": "功能"
     },
     {
@@ -1019,7 +1030,7 @@
       "expected": "含「相似口味推荐」区块，卡片 1-4 条",
       "actual": "4 条相似菜品",
       "status": "passed",
-      "cost_ms": 107.6,
+      "cost_ms": 86.8,
       "kind": "功能"
     },
     {
@@ -1030,7 +1041,7 @@
       "expected": "不出现 0.xx 相似度数字",
       "actual": "使用星级与「口味很接近」等表述",
       "status": "passed",
-      "cost_ms": 133.2,
+      "cost_ms": 101.9,
       "kind": "功能"
     },
     {
@@ -1041,7 +1052,18 @@
       "expected": "Item-CF 的 Precision@10 高于随机推荐",
       "actual": "随机 0.0606 vs Item-CF 0.1081（提升 78%）",
       "status": "passed",
-      "cost_ms": 90.8,
+      "cost_ms": 85.2,
+      "kind": "功能"
+    },
+    {
+      "id": "RC-14",
+      "module": "推荐算法",
+      "title": "禁用忌口隐藏时忌口菜保留并标注（与过敏开关互不联动）",
+      "steps": "hide_allergy=True、hide_taboo=False 时传入含忌口的菜",
+      "expected": "该菜保留并打上忌口标签",
+      "actual": "只勾过敏隐藏时，忌口「排骨」的菜仍保留并标注",
+      "status": "passed",
+      "cost_ms": 44.4,
       "kind": "功能"
     },
     {
@@ -1050,9 +1072,9 @@
       "title": "首页展示每日热榜轮播",
       "steps": "GET /（不带任何筛选）",
       "expected": "出现热榜区块，候选不少于 3 条",
-      "actual": "5 条：马蹄糕、双拼肠粉、潮汕牛肉火锅、蒜蓉蒸生蚝、客家黄酒鸡",
+      "actual": "5 条：蒜蓉蒸生蚝、客家黄酒鸡、马蹄糕、双拼肠粉、潮汕牛肉火锅",
       "status": "passed",
-      "cost_ms": 21.0,
+      "cost_ms": 33.5,
       "kind": "功能"
     },
     {
@@ -1063,7 +1085,7 @@
       "expected": "全部为 approved，不含待审核/下架菜",
       "actual": "5 道全部 approved",
       "status": "passed",
-      "cost_ms": 56.4,
+      "cost_ms": 49.1,
       "kind": "功能"
     },
     {
@@ -1074,7 +1096,7 @@
       "expected": "无重复菜，同一分类最多 2 道",
       "actual": "5 道跨越 5 个分类，单类最多 1 道",
       "status": "passed",
-      "cost_ms": 62.3,
+      "cost_ms": 63.0,
       "kind": "功能"
     },
     {
@@ -1085,7 +1107,7 @@
       "expected": "两个页面均不渲染热榜区块",
       "actual": "筛选结果页均未渲染",
       "status": "passed",
-      "cost_ms": 51.0,
+      "cost_ms": 56.9,
       "kind": "功能"
     },
     {
@@ -1096,7 +1118,7 @@
       "expected": "三份榜单完全相同",
       "actual": "三方一致，5 条",
       "status": "passed",
-      "cost_ms": 150.4,
+      "cost_ms": 144.3,
       "kind": "功能"
     },
     {
@@ -1107,7 +1129,7 @@
       "expected": "food_views 只增加 1 条",
       "actual": "连续 3 次访问只记 1 条 PV",
       "status": "passed",
-      "cost_ms": 437.5,
+      "cost_ms": 388.5,
       "kind": "功能"
     },
     {
@@ -1118,7 +1140,7 @@
       "expected": "页面出现含「肠粉」的菜品",
       "actual": "搜索结果正常",
       "status": "passed",
-      "cost_ms": 39.1,
+      "cost_ms": 30.9,
       "kind": "功能"
     },
     {
@@ -1129,7 +1151,7 @@
       "expected": "页面提示已按同义词检索（猪肠粉/布拉肠等）",
       "actual": "同义词扩展生效",
       "status": "passed",
-      "cost_ms": 33.4,
+      "cost_ms": 17.4,
       "kind": "功能"
     },
     {
@@ -1140,7 +1162,7 @@
       "expected": "结果卡片数量大于 0 且都属于该分类",
       "actual": "分类「早茶点心」返回 10 道菜（库内 10 道）",
       "status": "passed",
-      "cost_ms": 69.3,
+      "cost_ms": 43.5,
       "kind": "功能"
     },
     {
@@ -1151,7 +1173,7 @@
       "expected": "页面显示「没有找到匹配的美食」",
       "actual": "空态文案正确",
       "status": "passed",
-      "cost_ms": 34.5,
+      "cost_ms": 27.9,
       "kind": "功能"
     },
     {
@@ -1162,7 +1184,7 @@
       "expected": "卡片数等于在架菜品总数",
       "actual": "74 道菜全部展示",
       "status": "passed",
-      "cost_ms": 51.6,
+      "cost_ms": 51.8,
       "kind": "功能"
     },
     {
@@ -1171,9 +1193,9 @@
       "title": "商家上传美食（含图片）成功",
       "steps": "POST /merchant/food/add 带 PNG 图片",
       "expected": "菜品入库且状态为 pending，图片已落盘",
-      "actual": "菜品 #91 待审核，图片已保存",
+      "actual": "菜品 #93 待审核，图片已保存",
       "status": "passed",
-      "cost_ms": 277.7,
+      "cost_ms": 300.8,
       "kind": "功能"
     },
     {
@@ -1184,7 +1206,7 @@
       "expected": "不创建菜品，提示价格区间",
       "actual": "被拒绝，未创建",
       "status": "passed",
-      "cost_ms": 96.8,
+      "cost_ms": 104.4,
       "kind": "功能"
     },
     {
@@ -1195,7 +1217,7 @@
       "expected": "不创建菜品，提示价格格式",
       "actual": "被拒绝，未创建",
       "status": "passed",
-      "cost_ms": 96.9,
+      "cost_ms": 101.5,
       "kind": "功能"
     },
     {
@@ -1206,7 +1228,7 @@
       "expected": "提示图片格式不合法，菜品不入库",
       "actual": "格式校验拦下，未创建菜品",
       "status": "passed",
-      "cost_ms": 208.9,
+      "cost_ms": 210.6,
       "kind": "功能"
     },
     {
@@ -1217,7 +1239,7 @@
       "expected": "被拒绝（404 或重定向），不泄露数据",
       "actual": "返回 302",
       "status": "passed",
-      "cost_ms": 85.3,
+      "cost_ms": 88.6,
       "kind": "功能"
     },
     {
@@ -1228,7 +1250,7 @@
       "expected": "被拦回工作台并提示审核中",
       "actual": "提示商家资料审核中",
       "status": "passed",
-      "cost_ms": 96.9,
+      "cost_ms": 107.7,
       "kind": "功能"
     },
     {
@@ -1239,7 +1261,7 @@
       "expected": "状态变为 offline",
       "actual": "status=offline",
       "status": "passed",
-      "cost_ms": 53.8,
+      "cost_ms": 54.0,
       "kind": "功能"
     },
     {
@@ -1250,7 +1272,7 @@
       "expected": "状态回到 pending",
       "actual": "status=pending",
       "status": "passed",
-      "cost_ms": 91.2,
+      "cost_ms": 58.0,
       "kind": "功能"
     },
     {
@@ -1261,7 +1283,7 @@
       "expected": "状态变为 approved，首页可见",
       "actual": "approved 且首页可搜到",
       "status": "passed",
-      "cost_ms": 106.4,
+      "cost_ms": 75.1,
       "kind": "功能"
     },
     {
@@ -1272,7 +1294,7 @@
       "expected": "merchant_status=approved",
       "actual": "商家审核通过",
       "status": "passed",
-      "cost_ms": 66.7,
+      "cost_ms": 53.5,
       "kind": "功能"
     },
     {
@@ -1283,7 +1305,7 @@
       "expected": "merchant_status=rejected",
       "actual": "商家被驳回",
       "status": "passed",
-      "cost_ms": 47.0,
+      "cost_ms": 34.8,
       "kind": "功能"
     },
     {
@@ -1294,7 +1316,7 @@
       "expected": "举报状态 resolved，菜品状态变 offline",
       "actual": "举报已处理，菜品已下架",
       "status": "passed",
-      "cost_ms": 83.9,
+      "cost_ms": 97.3,
       "kind": "功能"
     },
     {
@@ -1305,7 +1327,7 @@
       "expected": "提示已处理过，不重复写入",
       "actual": "提示该举报已处理过",
       "status": "passed",
-      "cost_ms": 86.2,
+      "cost_ms": 84.4,
       "kind": "功能"
     },
     {
@@ -1316,7 +1338,7 @@
       "expected": "200，且页面提示该美食已下架",
       "actual": "可查看并提示下架状态",
       "status": "passed",
-      "cost_ms": 101.2,
+      "cost_ms": 105.0,
       "kind": "功能"
     },
     {
@@ -1327,7 +1349,7 @@
       "expected": "302 回首页",
       "actual": "302 重定向",
       "status": "passed",
-      "cost_ms": 28.0,
+      "cost_ms": 17.3,
       "kind": "功能"
     },
     {
@@ -1338,7 +1360,7 @@
       "expected": "该用户 is_active 取反",
       "actual": "状态 1 → 0 → 1",
       "status": "passed",
-      "cost_ms": 111.7,
+      "cost_ms": 116.9,
       "kind": "功能"
     },
     {
@@ -1349,7 +1371,7 @@
       "expected": "200 且 JSON 可解析、含分类数据",
       "actual": "返回 12 组数据",
       "status": "passed",
-      "cost_ms": 26.9,
+      "cost_ms": 30.2,
       "kind": "功能"
     },
     {
@@ -1360,7 +1382,7 @@
       "expected": "页面含指向美食详情的链接与联系入口",
       "actual": "链接与联系按钮均在",
       "status": "passed",
-      "cost_ms": 42.4,
+      "cost_ms": 43.1,
       "kind": "功能"
     },
     {
@@ -1369,9 +1391,9 @@
       "title": "管理员可向商家发送消息",
       "steps": "POST /messages/send receiver=商家",
       "expected": "消息入库，商家会话列表出现管理员",
-      "actual": "消息 #23 已送达，商家会话列表可见",
+      "actual": "消息 #25 已送达，商家会话列表可见",
       "status": "passed",
-      "cost_ms": 181.2,
+      "cost_ms": 172.9,
       "kind": "功能"
     },
     {
@@ -1382,7 +1404,7 @@
       "expected": "页面同时包含两个方向的气泡",
       "actual": "双向消息在同一对话页展示",
       "status": "passed",
-      "cost_ms": 91.4,
+      "cost_ms": 83.7,
       "kind": "功能"
     },
     {
@@ -1393,7 +1415,7 @@
       "expected": "该会话未读数变为 0",
       "actual": "未读 0 → 0",
       "status": "passed",
-      "cost_ms": 100.6,
+      "cost_ms": 110.0,
       "kind": "功能"
     },
     {
@@ -1404,7 +1426,7 @@
       "expected": "被拒绝，提示只能回复有往来的对象",
       "actual": "被拦截",
       "status": "passed",
-      "cost_ms": 71.0,
+      "cost_ms": 92.6,
       "kind": "功能"
     },
     {
@@ -1415,7 +1437,7 @@
       "expected": "均提示内容不合法，不入库",
       "actual": "两类非法内容均被拒",
       "status": "passed",
-      "cost_ms": 103.2,
+      "cost_ms": 117.5,
       "kind": "功能"
     },
     {
@@ -1426,7 +1448,7 @@
       "expected": "提示收件人不正确",
       "actual": "被拒绝",
       "status": "passed",
-      "cost_ms": 55.9,
+      "cost_ms": 47.7,
       "kind": "功能"
     },
     {
@@ -1437,7 +1459,7 @@
       "expected": "302 回首页并提示不存在",
       "actual": "302",
       "status": "passed",
-      "cost_ms": 27.9,
+      "cost_ms": 17.0,
       "kind": "功能"
     },
     {
@@ -1448,7 +1470,7 @@
       "expected": "404 且提示该美食已下架",
       "actual": "404 + 提示",
       "status": "passed",
-      "cost_ms": 26.4,
+      "cost_ms": 15.3,
       "kind": "功能"
     },
     {
@@ -1459,7 +1481,7 @@
       "expected": "404 中文错误页",
       "actual": "404",
       "status": "passed",
-      "cost_ms": 1.2,
+      "cost_ms": 1.3,
       "kind": "功能"
     },
     {
@@ -1470,7 +1492,7 @@
       "expected": "接口不报错但记录仍在（按 user_id 过滤）",
       "actual": "越权删除无效，记录仍在",
       "status": "passed",
-      "cost_ms": 228.0,
+      "cost_ms": 207.8,
       "kind": "功能"
     },
     {
@@ -1481,7 +1503,7 @@
       "expected": "提示举报记录不存在",
       "actual": "提示记录不存在",
       "status": "passed",
-      "cost_ms": 85.5,
+      "cost_ms": 66.2,
       "kind": "功能"
     },
     {
@@ -1492,7 +1514,7 @@
       "expected": "提示用户名长度不合法",
       "actual": "被拒绝",
       "status": "passed",
-      "cost_ms": 2.5,
+      "cost_ms": 2.3,
       "kind": "功能"
     },
     {
@@ -1514,7 +1536,7 @@
       "expected": "302 或 404，不抛 500",
       "actual": "302",
       "status": "passed",
-      "cost_ms": 57.9,
+      "cost_ms": 56.0,
       "kind": "功能"
     },
     {
@@ -1525,7 +1547,7 @@
       "expected": "302 且提示收件人不存在",
       "actual": "友好提示",
       "status": "passed",
-      "cost_ms": 93.1,
+      "cost_ms": 83.7,
       "kind": "功能"
     },
     {
@@ -1536,7 +1558,7 @@
       "expected": "非法值被过滤、重复去重、每组最多 3 个；菜品可推导出口味标签",
       "actual": "规范化示例：广府菜,潮汕菜,客家菜 / 清淡,鲜香,香辣；白切鸡 → ['鲜香', '清淡']",
       "status": "passed",
-      "cost_ms": 0.1,
+      "cost_ms": 0.3,
       "kind": "功能"
     },
     {
@@ -1547,7 +1569,7 @@
       "expected": "注册成功，数据库仅保存合法且去重后的偏好",
       "actual": "入库 广府菜,烧腊,客家菜 / 鲜香,酥脆",
       "status": "passed",
-      "cost_ms": 191.6,
+      "cost_ms": 199.9,
       "kind": "功能"
     },
     {
@@ -1558,7 +1580,7 @@
       "expected": "偏好命中项获得加权提升；页面展示偏好条与命中理由",
       "actual": "48 条候选中 8 条命中偏好，糖水甜品 3.6566→5.375202000000001",
       "status": "passed",
-      "cost_ms": 329.8,
+      "cost_ms": 328.0,
       "kind": "功能"
     },
     {
@@ -1569,7 +1591,7 @@
       "expected": "命中菜预测分提高并重排，卡片出现「符合你的偏好」说明",
       "actual": "4.00 命中菜系+2 个口味 → 4.45，糖水甜品 4.20 保持不变",
       "status": "passed",
-      "cost_ms": 409.2,
+      "cost_ms": 354.3,
       "kind": "功能"
     },
     {
@@ -1580,7 +1602,7 @@
       "expected": "仅保留前 3 个合法值入库，页面对应 chip 处于选中状态",
       "actual": "入库 广府菜,烧腊,客家菜 / 鲜香,酥脆,清淡，页面 3 个菜系、3 个口味均已回显",
       "status": "passed",
-      "cost_ms": 95.4,
+      "cost_ms": 102.8,
       "kind": "功能"
     },
     {
@@ -1591,7 +1613,7 @@
       "expected": "返回 K/λ/α/β 四张表、最优参数与基线对照",
       "actual": "最优 K=5, λ=20, α=0.2, β=0.0",
       "status": "passed",
-      "cost_ms": 0.1,
+      "cost_ms": 0.0,
       "kind": "功能"
     },
     {
@@ -1613,7 +1635,7 @@
       "expected": "页面包含混合推荐说明、四张参数对比表与内容对照",
       "actual": "参数面板 4 张表 + 最优参数与内容分支对照齐全",
       "status": "passed",
-      "cost_ms": 29.1,
+      "cost_ms": 27.6,
       "kind": "功能"
     },
     {
@@ -1624,7 +1646,7 @@
       "expected": "对角线为 0，同菜系相似度高于跨菜系",
       "actual": "同菜系 1.000 > 跨菜系 0.000，对角为 0",
       "status": "passed",
-      "cost_ms": 88.7,
+      "cost_ms": 67.8,
       "kind": "功能"
     },
     {
@@ -1635,7 +1657,7 @@
       "expected": "返回 5 折 × 5 算法，均值等于各折结果的算术平均、标准差非负，协同过滤优于随机与热门",
       "actual": "5 折：Hybrid NDCG 0.3043±0.0161，Item-CF 0.3011±0.0187，User-CF 0.2159",
       "status": "passed",
-      "cost_ms": 318.7,
+      "cost_ms": 289.5,
       "kind": "功能"
     },
     {
@@ -1646,7 +1668,7 @@
       "expected": "返回种子列表长度为 5、逐种子结果可还原均值，Hybrid 明显优于热门基线且波动可量化",
       "actual": "5 种子：Hybrid NDCG 0.2969±0.0192，Item-CF 0.2926±0.0150，两者均值差 0.0043 小于标准差",
       "status": "passed",
-      "cost_ms": 232.4,
+      "cost_ms": 254.7,
       "kind": "功能"
     },
     {
@@ -1657,7 +1679,7 @@
       "expected": "页面包含「交叉验证与稳定性检验」面板、5 折与 5 个随机种子说明、± 标准差与持平判读提示",
       "actual": "评估页已展示 5 折交叉验证 + 5 种子稳定性两张表及持平判读",
       "status": "passed",
-      "cost_ms": 31.1,
+      "cost_ms": 26.1,
       "kind": "功能"
     },
     {
@@ -1668,7 +1690,7 @@
       "expected": "首次展示引导卡片；跳过后 pref_onboarded=1、偏好为空，页面改为默认画像且不再弹引导",
       "actual": "首次展示引导卡片；跳过写 pref_onboarded=1，二次访问不再弹出",
       "status": "passed",
-      "cost_ms": 1027.6,
+      "cost_ms": 930.3,
       "kind": "功能"
     },
     {
@@ -1679,7 +1701,7 @@
       "expected": "推荐页有个性化结果且不出现引导卡片；pref_onboarded 仍为 0 也可正常展示推荐",
       "actual": "已有评分用户不展示引导卡片，直接进入个性化推荐",
       "status": "passed",
-      "cost_ms": 825.9,
+      "cost_ms": 737.5,
       "kind": "功能"
     },
     {
@@ -1690,7 +1712,7 @@
       "expected": "仅保存前 3 个合法值，pref_onboarded=1，推荐页显示「偏好」画像条",
       "actual": "入库 广府菜,潮汕菜,客家菜 / 鲜香,清淡，页面转为「偏好」画像",
       "status": "passed",
-      "cost_ms": 757.0,
+      "cost_ms": 681.1,
       "kind": "功能"
     },
     {
@@ -1701,7 +1723,7 @@
       "expected": "source=inferred，菜系推断为糖水甜品、口味含甜润；页面显示「推断」画像",
       "actual": "由 2 条高分+收藏推断为 ['糖水甜品'] / ['甜润', '香辣']",
       "status": "passed",
-      "cost_ms": 1019.9,
+      "cost_ms": 888.9,
       "kind": "功能"
     },
     {
@@ -1712,7 +1734,7 @@
       "expected": "source=default，菜系与口味均来自全站高分菜品且合法；页面标注「默认」画像",
       "actual": "默认画像 ['肠粉', '潮汕菜'] / ['鲜香', '浓郁']",
       "status": "passed",
-      "cost_ms": 766.9,
+      "cost_ms": 676.3,
       "kind": "功能"
     },
     {
@@ -1721,9 +1743,9 @@
       "title": "新上架菜品按内容特征召回，且受过敏过滤约束",
       "steps": "插入一道 0 评分的广府菜新菜，分别用「广府菜/鲜香」冷启动用户与给白切鸡高分的温启动用户访问推荐页，再给冷启动用户设鸡肉过敏",
       "expected": "冷启动与温启动推荐页都出现新菜并标注「新上架」；设过敏后新菜被过滤",
-      "actual": "新菜 id=92 冷启动/温启动均被召回并标注新上架，过敏后已过滤",
+      "actual": "新菜 id=94 冷启动/温启动均被召回并标注新上架，过敏后已过滤",
       "status": "passed",
-      "cost_ms": 1931.6,
+      "cost_ms": 1660.6,
       "kind": "功能"
     },
     {
@@ -1732,9 +1754,9 @@
       "title": "首页响应时间",
       "steps": "连续请求 3 次取平均",
       "expected": "平均 < 800ms",
-      "actual": "平均 29ms",
+      "actual": "平均 28ms",
       "status": "passed",
-      "cost_ms": 86.8,
+      "cost_ms": 85.2,
       "kind": "性能"
     },
     {
@@ -1743,9 +1765,9 @@
       "title": "推荐页响应时间",
       "steps": "连续请求 2 次取平均",
       "expected": "平均 < 1500ms（含 CF 计算）",
-      "actual": "平均 355ms",
+      "actual": "平均 297ms",
       "status": "passed",
-      "cost_ms": 709.8,
+      "cost_ms": 594.5,
       "kind": "性能"
     },
     {
@@ -1754,9 +1776,9 @@
       "title": "详情页响应时间",
       "steps": "连续请求 3 次取平均",
       "expected": "平均 < 500ms",
-      "actual": "平均 118ms",
+      "actual": "平均 96ms",
       "status": "passed",
-      "cost_ms": 355.7,
+      "cost_ms": 290.0,
       "kind": "性能"
     },
     {
@@ -1767,7 +1789,7 @@
       "expected": "全部 200",
       "actual": "10 次请求全部 200",
       "status": "passed",
-      "cost_ms": 680.1,
+      "cost_ms": 687.4,
       "kind": "性能"
     },
     {
@@ -1778,7 +1800,7 @@
       "expected": "200",
       "actual": "964 KB",
       "status": "passed",
-      "cost_ms": 4.3,
+      "cost_ms": 3.6,
       "kind": "性能"
     }
   ]

@@ -24,7 +24,7 @@ def user_dashboard():
     # 查询用户信息
     cursor.execute("""
         SELECT id, username, role, is_active, merchant_status, merchant_address,
-               merchant_name, allergy, taboo, hide_risk,
+               merchant_name, allergy, taboo, hide_risk, hide_allergy, hide_taboo,
                pref_cuisines, pref_tastes, created_at
         FROM users WHERE id = %s
     """, (user_id,))
@@ -79,7 +79,19 @@ def update_preferences():
     user_id = session['user_id']
     allergy = request.form.get('allergy', '').strip()
     taboo = request.form.get('taboo', '').strip()
-    hide_risk = 1 if request.form.get('hide_risk') in ('1', 'on', 'true') else 0
+
+    # 过敏/忌口隐藏开关已拆成两个独立勾选；旧客户端只传 hide_risk 时自动展开为两个都勾/都不勾
+    def _truthy(v):
+        return 1 if v in ('1', 'on', 'true', 'True') else 0
+
+    if 'hide_allergy' in request.form or 'hide_taboo' in request.form:
+        hide_allergy = _truthy(request.form.get('hide_allergy'))
+        hide_taboo = _truthy(request.form.get('hide_taboo'))
+    else:
+        hide_risk_old = _truthy(request.form.get('hide_risk'))
+        hide_allergy = hide_taboo = hide_risk_old
+    # 旧字段保留并同步，供未升级的调用方/测试兼容
+    hide_risk = 1 if (hide_allergy or hide_taboo) else 0
 
     # 正向偏好：只有表单里带了 pref_* 字段才更新，避免旧客户端/旧用例误清空
     touch_prefs = ('pref_cuisines' in request.form) or ('pref_tastes' in request.form)
@@ -104,13 +116,18 @@ def update_preferences():
             cursor.execute("""
                 UPDATE users
                 SET allergy = %s, taboo = %s, hide_risk = %s,
+                    hide_allergy = %s, hide_taboo = %s,
                     pref_cuisines = %s, pref_tastes = %s, pref_onboarded = 1
                 WHERE id = %s
-            """, (allergy, taboo, hide_risk, pref_cuisines, pref_tastes, user_id))
+            """, (allergy, taboo, hide_risk, hide_allergy, hide_taboo,
+                  pref_cuisines, pref_tastes, user_id))
         else:
             cursor.execute("""
-                UPDATE users SET allergy = %s, taboo = %s, hide_risk = %s WHERE id = %s
-            """, (allergy, taboo, hide_risk, user_id))
+                UPDATE users
+                SET allergy = %s, taboo = %s, hide_risk = %s,
+                    hide_allergy = %s, hide_taboo = %s
+                WHERE id = %s
+            """, (allergy, taboo, hide_risk, hide_allergy, hide_taboo, user_id))
         conn.commit()
         return jsonify({'success': True, 'message': '已保存'})
     except Exception:

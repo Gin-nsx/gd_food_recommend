@@ -26,7 +26,7 @@
   卡片两侧隐藏箭头、底部缩略条（悬停即切换）、方向键和手机左右滑动；搜索/筛选时热榜收起，头部自动降级为纯搜索版式
 - 美食详情、评分（1-5 星）、点赞、收藏、评论
 - 浏览记录、个人中心（横幅 + 数据入口卡布局）、过敏/忌口设置、黑名单管理、我的举报、修改密码（折叠在「账号安全」里，点开才显示）
-- 饮食偏好：含过敏/忌口的美食在首页标出提醒，可勾选「隐藏后不再推荐」（首页临时开关 + 个人中心持久化，推荐侧同步生效）
+- 饮食偏好：含过敏/忌口的美食在首页标出提醒，过敏与忌口两个隐藏开关可分别勾选（首页临时开关 + 个人中心持久化；推荐页始终强制过滤过敏原，忌口是否过滤跟随「隐藏忌口」开关）
 - **正向口味偏好**：注册与个人中心可勾选喜欢的菜系（12 类）与口味标签（清淡/鲜香/浓郁/香辣/酸甜/甜润/酥脆），每组最多 3 个；冷启动时对命中的菜系/口味加权，已有评分用户则在模型预测分上叠少量加分并标注「符合你的偏好：…」，不覆盖协同过滤主结果
 - **首次使用引导与默认画像**：注册时没选偏好的用户首次进入「猜你喜欢」会看到偏好引导卡片（可按口味 chip 选，也可「暂时跳过」，跳过后不再弹出）；没设置偏好时优先按其评分 / 收藏 / 点赞 / 评论 / 近 90 天浏览推断「推断画像」（温启动只生效半档），仍无行为时退回全站高分菜品的「默认画像」（仅冷启动轻度排序）；页面画像条分别标注「偏好 / 推断 / 默认」
 - **新菜冷启动曝光**：评分人数少于 3 的新上架菜品，冷启动按偏好菜系 / 口味匹配召回、温启动按与用户喜欢菜品的内容相似度（菜系 + 口味 one-hot 余弦，阈值 0.35）召回，最多占 4 个尾部曝光位并标注「新上架」与推荐理由，同样受过过敏 / 忌口 / 黑名单过滤
@@ -74,6 +74,7 @@ gd_food_recommend/
 ├── migrate_v3.py           # 增量迁移：food_views 浏览明细表（含历史浏览回填，可重复执行）
 ├── migrate_v4.py           # 增量迁移：users.pref_cuisines / pref_tastes 正向偏好字段（可重复执行）
 ├── migrate_v5.py           # 增量迁移：users.pref_onboarded 首次偏好引导完成标记（可重复执行）
+├── migrate_v6.py           # 增量迁移：users.hide_allergy / hide_taboo 过敏、忌口隐藏开关拆分（可重复执行）
 ├── catalog.py              # 美食基础数据（12 个分类 / 15 个商家 / 74 道菜）
 ├── seed_catalog.py         # 同步分类、商家、菜品到数据库（幂等）
 ├── seed_food_views.py      # 生成演示用浏览记录（长尾分布，支撑每日热榜）
@@ -101,7 +102,7 @@ gd_food_recommend/
 │   └── images.py           # 上传图片校验 / 裁剪压缩 / 清理
 ├── templates/              # Jinja2 模板（error.html 为 403/404/405/500 统一错误页）
 ├── tests/
-│   ├── test_system.py      # 系统级自动化测试（154 条用例，自带数据准备与清理）
+│   ├── test_system.py      # 系统级自动化测试（156 条用例，自带数据准备与清理）
 │   ├── check_responsive.py # 移动端 / 桌面端页面渲染与横向溢出检查（Playwright + 本机 Edge，可选）
 │   ├── make_report.py      # 把测试结果渲染成 Excel 用例表
 │   ├── report.json         # 最近一次执行结果（机器可读）
@@ -122,7 +123,7 @@ gd_food_recommend/
 
 | 表名 | 用途 |
 |------|------|
-| `users` | 用户（user / merchant / admin），含过敏、忌口、正向偏好（`pref_cuisines` / `pref_tastes`）、首次引导标记（`pref_onboarded`）、商家审核状态 |
+| `users` | 用户（user / merchant / admin），含过敏、忌口、正向偏好（`pref_cuisines` / `pref_tastes`）、首次引导标记（`pref_onboarded`）、隐藏开关（`hide_allergy` / `hide_taboo`，旧 `hide_risk` 兼容保留）、商家审核状态 |
 | `categories` | 美食分类（12 类：肠粉/烧腊/早茶点心/粥品/粉面/煲仔饭/糖水甜品/广府菜/潮汕菜/客家菜/海鲜/饮品） |
 | `foods` | 美食（价格、原材料、口味描述、审核状态等） |
 | `ratings` | 评分（1-5 星，user_id + food_id 唯一） |
@@ -195,7 +196,7 @@ gd_food_recommend/
 系统级自动化测试不依赖浏览器，直接用 Flask `test_client` 打真实数据库：
 
 ```bash
-./.venv/Scripts/python.exe tests/test_system.py    # 跑 154 条用例（含偏好与融合 12 条、冷启动引导 6 条）
+./.venv/Scripts/python.exe tests/test_system.py    # 跑 156 条用例（含偏好与融合 12 条、冷启动引导 6 条）
 ./.venv/Scripts/python.exe tests/make_report.py    # 生成 Excel 用例表
 ```
 
@@ -249,6 +250,7 @@ python migrate_v2.py           # 已有库升级：补 users.hide_risk 字段与
 python migrate_v3.py           # 已有库升级：补 food_views 浏览明细表并回填历史浏览（可重复执行）
 python migrate_v4.py           # 已有库升级：补 users.pref_cuisines / pref_tastes 正向偏好字段（可重复执行）
 python migrate_v5.py           # 已有库升级：补 users.pref_onboarded 首次引导完成标记（可重复执行）
+python migrate_v6.py           # 已有库升级：拆分过敏/忌口隐藏开关 hide_allergy、hide_taboo（可重复执行）
 python insert_data.py          # 可选：插入早期 10 道菜与演示账号
 python seed_catalog.py         # 同步 12 个分类 / 15 个商家 / 74 道菜（幂等）
 python generate_mock_data.py   # 生成 200 用户 + 5000 条评分（可复现）
@@ -318,7 +320,7 @@ python app.py
 
 1. 安装 Python 3.10+，建虚拟环境并 `pip install -r requirements.txt`；
 2. 准备 MySQL 8.0 并执行 `create_tables.py`、`seed_catalog.py`、`generate_mock_data.py`、
-   `seed_behavior.py`、`seed_comments.py`、`seed_food_views.py`（已有库升级再依次执行 `migrate_v2~v5.py`）；
+   `seed_behavior.py`、`seed_comments.py`、`seed_food_views.py`（已有库升级再依次执行 `migrate_v2~v6.py`）；
 3. 用环境变量配置 `SECRET_KEY`、`DB_*` 后 `python serve.py` 启动；
 4. 对外暴露时建议前置 Nginx 反向代理（80/443 → 127.0.0.1:5000）并只开放 80/443 与 SSH；
 5. 上传的菜品图片在 `static/uploads/`，备份时连同数据库一起备份。

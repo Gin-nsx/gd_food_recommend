@@ -311,12 +311,18 @@ def get_user_safety_info(user_id):
     conn = get_db_connection()
     cursor = conn.cursor()
 
-    cursor.execute("SELECT allergy, taboo, hide_risk FROM users WHERE id = %s", (user_id,))
+    cursor.execute(
+        "SELECT allergy, taboo, hide_risk, hide_allergy, hide_taboo FROM users WHERE id = %s",
+        (user_id,)
+    )
     row = cursor.fetchone()
     allergy = row[0] if row and row[0] else ''
     taboo = row[1] if row and row[1] else ''
-    # 用户在个人中心勾了「含过敏/忌口的美食隐藏后不推荐」，忌口也从"只标注"升级为"过滤"
+    # 过敏/忌口隐藏开关已拆分：hide_allergy 管首页、hide_taboo 管首页+推荐；
+    # 推荐结果里的过敏原无论开关如何都强制过滤（健康安全优先）。
     hide_risk = bool(row[2]) if row else False
+    hide_allergy = bool(row[3]) if row else False
+    hide_taboo = bool(row[4]) if row else False
 
     cursor.execute(
         "SELECT food_id, merchant_id FROM blacklists WHERE user_id = %s",
@@ -340,6 +346,8 @@ def get_user_safety_info(user_id):
         'black_food_ids': black_food_ids,
         'black_merchant_ids': black_merchant_ids,
         'hide_risk': hide_risk,
+        'hide_allergy': hide_allergy,
+        'hide_taboo': hide_taboo,
     }
 
 
@@ -371,7 +379,8 @@ def apply_safety_filter(food_ids, safety_info):
     taboo_list = safety_info['taboo']
     black_food_ids = safety_info['black_food_ids']
     black_merchant_ids = safety_info['black_merchant_ids']
-    hide_risk = safety_info.get('hide_risk', False)
+    # 忌口隐藏以新字段 hide_taboo 为准；旧调用方只传 hide_risk 时沿用旧值
+    hide_taboo = safety_info.get('hide_taboo', safety_info.get('hide_risk', False))
 
     safe_ids = []
     taboo_tagged = set()
@@ -391,9 +400,9 @@ def apply_safety_filter(food_ids, safety_info):
         if any(a and a in haystack for a in allergy_list):
             continue
 
-        # 忌口：默认打标签保留，开启隐藏后直接过滤
+        # 忌口：默认打标签保留，开启 hide_taboo 后直接过滤
         if any(t and t in haystack for t in taboo_list):
-            if hide_risk:
+            if hide_taboo:
                 continue
             taboo_tagged.add(food_id)
 

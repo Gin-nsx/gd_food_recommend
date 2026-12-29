@@ -989,7 +989,37 @@ def fd24():
         s[CSRF_SESSION_KEY] = TOKEN
     post(c2, '/user/password', {'old_password': 'NewPass123', 'new_password': PWD,
                                 'confirm_password': PWD})
-    return True, '新密码登录成功，已恢复原密码'
+    return True, '新密码成功登录，已恢复原密码'
+
+
+@case('FD-25', '美食业务', '过敏与忌口隐藏开关可独立勾选',
+      'POST /user/update_preferences 只勾 hide_allergy=1，再只勾 hide_taboo=1',
+      '两个开关分别入库，页面回显与保存值一致')
+def fd25():
+    c = mk(U_ID, U_NAME, 'user')
+    post(c, '/user/update_preferences', {'allergy': '花生', 'taboo': '香菜',
+                                         'hide_allergy': '1', 'hide_taboo': '0'})
+    row = sql_one("SELECT hide_risk, hide_allergy, hide_taboo FROM users WHERE id=%s",
+                  (U_ID,))
+    assert tuple(row) == (1, 1, 0), f'只勾过敏时入库应 1/1/0，实际 {row}'
+
+    body = html_of(c.get('/user/dashboard'))
+    assert re.search(r'id="hideAllergyInput"[^>]*checked', body), '个人中心过敏开关未回显勾选'
+    assert not re.search(r'id="hideTabooInput"[^>]*checked', body), '忌口开关不应被联动勾选'
+    home = html_of(c.get('/'))
+    assert re.search(r'id="hideAllergy"[^>]*checked', home), '首页过敏开关未回显勾选'
+    assert not re.search(r'id="hideTaboo"[^>]*checked', home), '首页忌口开关不应被联动勾选'
+
+    post(c, '/user/update_preferences', {'allergy': '花生', 'taboo': '香菜',
+                                         'hide_allergy': '0', 'hide_taboo': '1'})
+    row = sql_one("SELECT hide_risk, hide_allergy, hide_taboo FROM users WHERE id=%s",
+                  (U_ID,))
+    assert tuple(row) == (1, 0, 1), f'只勾忌口时入库应 1/0/1，实际 {row}'
+
+    # 收尾：恢复为都未勾选
+    post(c, '/user/update_preferences', {'allergy': '', 'taboo': '',
+                                         'hide_allergy': '0', 'hide_taboo': '0'})
+    return True, '仅过敏→1/1/0，仅忌口→1/0/1，页面回显各自独立'
 
 
 # ---------------------------------------------------------------------------
@@ -1148,6 +1178,22 @@ def rc13():
     cf = rows.get('item_cf', {}).get('precision', 0)
     assert cf > rnd, f'Item-CF {cf} 未超过随机 {rnd}'
     return True, f'随机 {rnd:.4f} vs Item-CF {cf:.4f}（提升 {(cf/max(rnd,1e-9)-1)*100:.0f}%）'
+
+
+@case('RC-14', '推荐算法', '禁用忌口隐藏时忌口菜保留并标注（与过敏开关互不联动）',
+      'hide_allergy=True、hide_taboo=False 时传入含忌口的菜', '该菜保留并打上忌口标签')
+def rc14():
+    from routes.recommend import apply_safety_filter
+    food = sql_one("""SELECT id, ingredients FROM foods WHERE status='approved'
+                      AND ingredients IS NOT NULL AND ingredients <> '' LIMIT 1""")
+    token = re.split(r'[,，、\s]+', food[1])[0]
+    safe, tagged = apply_safety_filter([food[0]], {
+        'allergy': [], 'taboo': [token], 'black_food_ids': set(),
+        'black_merchant_ids': set(), 'hide_allergy': True, 'hide_taboo': False,
+        'hide_risk': True})
+    assert safe == [food[0]], f'只开过敏隐藏时忌口菜不应被过滤: {safe}'
+    assert food[0] in tagged, '忌口菜应保留并标注'
+    return True, f'只勾过敏隐藏时，忌口「{token}」的菜仍保留并标注'
 
 
 # ---------------------------------------------------------------------------

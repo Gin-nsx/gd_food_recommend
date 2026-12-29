@@ -28,7 +28,9 @@ CREATE TABLE IF NOT EXISTS users (
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '注册时间',
     taboo TEXT COMMENT '忌口食材',
     allergy TEXT COMMENT '过敏食材',
-    hide_risk TINYINT(1) NOT NULL DEFAULT 0 COMMENT '是否在首页/推荐隐藏含过敏或忌口的美食',
+    hide_risk TINYINT(1) NOT NULL DEFAULT 0 COMMENT '旧版合并开关（hide_allergy OR hide_taboo，兼容保留）',
+    hide_allergy TINYINT(1) NOT NULL DEFAULT 0 COMMENT '是否在首页隐藏含过敏食材的美食',
+    hide_taboo TINYINT(1) NOT NULL DEFAULT 0 COMMENT '是否在首页和推荐隐藏含忌口食材的美食',
     pref_cuisines VARCHAR(255) DEFAULT NULL COMMENT '偏好菜系（分类名，逗号分隔，最多 3 个）',
     pref_tastes VARCHAR(255) DEFAULT NULL COMMENT '偏好口味标签（逗号分隔，最多 3 个）',
     pref_onboarded TINYINT(1) NOT NULL DEFAULT 0 COMMENT '是否已看过首次偏好引导（保存或跳过）'

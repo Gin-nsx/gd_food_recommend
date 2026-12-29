@@ -184,10 +184,12 @@ def index():
     user_allergy = ''
     user_taboo = ''
     hide_risk = False
+    hide_allergy = False
+    hide_taboo = False
     black_food_ids = []
     if session.get('user_id'):
         cursor.execute(
-            "SELECT allergy, taboo, hide_risk FROM users WHERE id = %s",
+            "SELECT allergy, taboo, hide_risk, hide_allergy, hide_taboo FROM users WHERE id = %s",
             (session['user_id'],)
         )
         pref = cursor.fetchone()
@@ -195,6 +197,8 @@ def index():
             user_allergy = pref['allergy'] or ''
             user_taboo = pref['taboo'] or ''
             hide_risk = bool(pref['hide_risk'])
+            hide_allergy = bool(pref['hide_allergy'])
+            hide_taboo = bool(pref['hide_taboo'])
 
         # 拉黑的菜不出现在热榜里（只是尊重黑名单，不改变榜单的全局口径）
         cursor.execute(
@@ -221,6 +225,8 @@ def index():
                            user_allergy=user_allergy,
                            user_taboo=user_taboo,
                            hide_risk=hide_risk,
+                           hide_allergy=hide_allergy,
+                           hide_taboo=hide_taboo,
                            daily_picks=daily_picks,
                            today_str=f"{datetime.now().month} 月 {datetime.now().day} 日")
 

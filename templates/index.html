@@ -527,6 +527,12 @@
         cursor: pointer;
         user-select: none;
     }
+    .pref-controls .pref-toggles {
+        display: flex;
+        align-items: center;
+        gap: 18px;
+        flex-wrap: wrap;
+    }
     .pref-controls .pref-tags {
         display: flex;
         align-items: center;
@@ -693,10 +699,16 @@
 
 <!-- ====== 过敏/忌口控制栏 ====== -->
 <div class="pref-controls">
-    <label for="hideRisk">
-        <input type="checkbox" id="hideRisk" {% if hide_risk %}checked{% endif %}>
-        隐藏含过敏 / 忌口的美食
-    </label>
+    <div class="pref-toggles">
+        <label for="hideAllergy">
+            <input type="checkbox" id="hideAllergy" {% if hide_allergy %}checked{% endif %}>
+            隐藏含过敏食材
+        </label>
+        <label for="hideTaboo">
+            <input type="checkbox" id="hideTaboo" {% if hide_taboo %}checked{% endif %}>
+            隐藏含忌口食材
+        </label>
+    </div>
     <span class="pref-tags">
         {% if user_allergy %}
             <span class="allergy-tag">过敏 · {{ user_allergy }}</span>
@@ -774,33 +786,46 @@
 </div>
 
 <script>
-    // ===== 隐藏含过敏/忌口的美食 =====
+    // ===== 隐藏含过敏 / 忌口的美食（两个开关互不影响）=====
     // 勾选状态默认取用户在个人中心保存的设置；这里只是临时开关，改完不落库。
     (function () {
-        var toggle = document.getElementById('hideRisk');
+        var allergyToggle = document.getElementById('hideAllergy');
+        var tabooToggle = document.getElementById('hideTaboo');
         var note = document.getElementById('hideNote');
-        if (!toggle) return;
+        if (!allergyToggle || !tabooToggle) return;
 
         function apply() {
-            var on = toggle.checked;
-            var hidden = 0;
+            var onAllergy = allergyToggle.checked;
+            var onTaboo = tabooToggle.checked;
+            var hiddenAllergy = 0, hiddenTaboo = 0;
+
             document.querySelectorAll('.food-card').forEach(function (card) {
-                var risky = card.querySelector('.warn-allergy, .warn-taboo');
-                var shouldHide = on && !!risky;
+                var hasAllergy = !!card.querySelector('.warn-allergy');
+                var hasTaboo = !!card.querySelector('.warn-taboo');
+                var hideAllergy = onAllergy && hasAllergy;
+                var hideTaboo = onTaboo && hasTaboo;
+                var shouldHide = hideAllergy || hideTaboo;
                 card.style.display = shouldHide ? 'none' : 'flex';
-                if (shouldHide) hidden++;
+                if (shouldHide) {
+                    if (hideAllergy) hiddenAllergy++;
+                    if (hideTaboo) hiddenTaboo++;
+                }
             });
 
-            if (hidden > 0) {
-                note.textContent = '已按你的过敏 / 忌口隐藏 ' + hidden + ' 道美食，取消勾选可查看。';
-            } else if (on) {
-                note.textContent = '当前列表中没有与你过敏 / 忌口冲突的美食。';
+            var parts = [];
+            if (hiddenAllergy > 0) parts.push('含过敏原 ' + hiddenAllergy + ' 道');
+            if (hiddenTaboo > 0) parts.push('含忌口 ' + hiddenTaboo + ' 道');
+            if (parts.length > 0) {
+                note.textContent = '已隐藏' + parts.join('、') + '美食，取消勾选可查看。';
+            } else if (onAllergy || onTaboo) {
+                note.textContent = '当前列表中没有与已勾选隐藏项冲突的美食。';
             } else {
                 note.textContent = '';
             }
         }
 
-        toggle.addEventListener('change', apply);
+        allergyToggle.addEventListener('change', apply);
+        tabooToggle.addEventListener('change', apply);
         apply();
     })();
 </script>
