@@ -30,12 +30,28 @@ def migrate():
         else:
             print("• users.pref_onboarded 已存在，跳过")
 
+        # 1) 主动填过正向偏好的用户：显然已经不需要引导
         cursor.execute("""
             UPDATE users SET pref_onboarded = 1
             WHERE (pref_cuisines IS NOT NULL AND pref_cuisines <> '')
                OR (pref_tastes IS NOT NULL AND pref_tastes <> '')
         """)
-        print(f"✅ 已将 {cursor.rowcount} 名已填偏好的用户标记为已完成引导")
+        n_prefs = cursor.rowcount
+        # 2) 已有评分/收藏/点赞/评论/浏览的老用户（含 mock 与演示账号）：
+        #    他们早已不是「新用户」，不该在第一次打开推荐页时被首次引导打扰
+        cursor.execute("""
+            UPDATE users u SET u.pref_onboarded = 1
+            WHERE u.pref_onboarded = 0
+              AND (
+                EXISTS (SELECT 1 FROM ratings r WHERE r.user_id = u.id)
+                OR EXISTS (SELECT 1 FROM favorites f WHERE f.user_id = u.id)
+                OR EXISTS (SELECT 1 FROM likes l WHERE l.user_id = u.id)
+                OR EXISTS (SELECT 1 FROM comments c WHERE c.user_id = u.id)
+                OR EXISTS (SELECT 1 FROM histories h WHERE h.user_id = u.id)
+              )
+        """)
+        n_active = cursor.rowcount
+        print(f"✅ 已将 {n_prefs} 名已填偏好的用户、{n_active} 名已有行为的老用户标记为已完成引导")
         conn.commit()
     except Exception as exc:
         conn.rollback()

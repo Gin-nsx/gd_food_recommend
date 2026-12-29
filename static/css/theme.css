@@ -885,6 +885,12 @@ table.table tbody tr:hover, table.report-table tbody tr:hover { background: #FCF
     .food-card .food-rating { font-size: 13px; }
     .food-card .food-merchant { font-size: 11px; margin: 0 4px; }
     .site-footer { padding: 26px 16px 24px; }
+    /* 表格在窄屏下不挤成竖排：保持最小宽度，由 .table-wrap 承担横向滚动 */
+    .table-wrap { -webkit-overflow-scrolling: touch; }
+    .table-wrap > table.table,
+    .table-wrap > table.report-table { min-width: 640px; }
+    .table-wrap > table.table th,
+    .table-wrap > table.table td { white-space: nowrap; }
 }
 @media (max-width: 480px) {
     /* 极窄屏：首页入口由 logo 承担，优先保证功能链接不溢出 */

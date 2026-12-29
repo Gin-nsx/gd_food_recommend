@@ -101,7 +101,8 @@ gd_food_recommend/
 │   └── images.py           # 上传图片校验 / 裁剪压缩 / 清理
 ├── templates/              # Jinja2 模板（error.html 为 403/404/405/500 统一错误页）
 ├── tests/
-│   ├── test_system.py      # 系统级自动化测试（153 条用例，自带数据准备与清理）
+│   ├── test_system.py      # 系统级自动化测试（154 条用例，自带数据准备与清理）
+│   ├── check_responsive.py # 移动端 / 桌面端页面渲染与横向溢出检查（Playwright + 本机 Edge，可选）
 │   ├── make_report.py      # 把测试结果渲染成 Excel 用例表
 │   ├── report.json         # 最近一次执行结果（机器可读）
 │   └── 系统测试用例表.xlsx  # 交付用测试报告（概览 / 用例明细 / 缺陷记录）
@@ -194,7 +195,7 @@ gd_food_recommend/
 系统级自动化测试不依赖浏览器，直接用 Flask `test_client` 打真实数据库：
 
 ```bash
-./.venv/Scripts/python.exe tests/test_system.py    # 跑 153 条用例（含偏好与融合 12 条、冷启动引导 5 条）
+./.venv/Scripts/python.exe tests/test_system.py    # 跑 154 条用例（含偏好与融合 12 条、冷启动引导 6 条）
 ./.venv/Scripts/python.exe tests/make_report.py    # 生成 Excel 用例表
 ```
 
@@ -204,6 +205,27 @@ gd_food_recommend/
 参数实验 / 内容相似度）、冷启动引导（首次引导卡片与跳过 / 引导保存入库 /
 行为推断画像 / 全站默认画像 / 新菜内容召回与过敏过滤）、搜索、商家端、管理端、
 站内消息、异常与性能。
+
+### 移动端与浏览器兼容性检查（可选）
+
+项目提供 `tests/check_responsive.py`：借助 Playwright 复用本机 Edge（Chromium 内核）无头渲染，
+在 **390×844（手机）** 与 **1440×900（桌面）** 两档视口下检查 15 个主要页面（登录/注册/首页/推荐/
+详情/个人中心/收藏/足迹/消息/商家中心/上传菜品/管理后台 4 页），自动检测：
+
+- 页面是否出现整页横向滚动条，并列出溢出的具体元素；
+- 控制台 404 / JS 运行时异常；
+- 输出手机端整页截图到 `_tmp/responsive/`。
+
+```bash
+pip install playwright                              # 仅开发机需要，复用本机 Edge，不再下载浏览器
+.venv/Scripts/python.exe serve.py                   # 另开一个终端启动服务
+.venv/Scripts/python.exe tests/check_responsive.py  # 默认检查 http://127.0.0.1:5000
+```
+
+最近一次检查结果：15 个页面 × 2 档视口全部 **HTTP 200、横向溢出 0px、无 JS 报错 / 无 404**；
+窄屏下管理端与商家端表格改为容器内横向滚动（`theme.css` 移动端规则），不再把菜名挤成竖排。
+注意：该脚本验证的是 Chromium 内核（Edge），Firefox / Safari 与真机仍建议人工抽查一次。
+
 
 测试数据由脚本自动创建（`__t_` 前缀账号），结束后统一清理，并把被执行改写的
 菜品平均分、点赞数、上下架状态还原，因此可以反复执行而不污染演示数据。
@@ -265,13 +287,45 @@ python seed_food_views.py      # 生成近两周浏览 PV 大盘（首页每日�
 | 监听地址 | `FLASK_HOST` | 默认 `127.0.0.1` |
 | 端口 | `FLASK_PORT` | 默认 `5000` |
 
-### 5. 启动
+### 5. 启动（开发 / 演示）
 
 ```bash
 python app.py
 ```
 
 访问 <http://127.0.0.1:5000>
+
+### 6. 生产 / 答辩演示部署（Waitress）
+
+仓库内置 `serve.py`（基于 Waitress WSGI 服务器，Windows / Linux 通用，多线程、无调试器），
+比 `python app.py` 的开发服务器更适合演示与上线：
+
+```bash
+.venv\Scripts\python.exe serve.py                    # Windows：默认监听 0.0.0.0:5000
+# .venv/bin/python serve.py                           # Linux / macOS
+```
+
+| 环境变量 | 默认值 | 说明 |
+|----------|--------|------|
+| `FLASK_HOST` | `0.0.0.0` | 仅本机演示可设为 `127.0.0.1`；需要局域网/公网访问则用 `0.0.0.0` |
+| `FLASK_PORT` | `5000` | 可用 `--port` 反向代理到 80，或直接改这里 |
+| `WAITRESS_THREADS` | `8` | 并发线程数，演示 4~8 足够 |
+| `SECRET_KEY` | 自动生成到 `.flask_secret` | 生产环境请显式设置并妥善保管 |
+| `DB_HOST` / `DB_USER` / `DB_PASSWORD` / `DB_NAME` | 见上表 | 服务器上把数据库地址与强密码改成环境变量 |
+| `FLASK_DEBUG` | `0` | **部署时必须为 0** |
+
+常见上线步骤（以单机 Windows/Linux 服务器为例）：
+
+1. 安装 Python 3.10+，建虚拟环境并 `pip install -r requirements.txt`；
+2. 准备 MySQL 8.0 并执行 `create_tables.py`、`seed_catalog.py`、`generate_mock_data.py`、
+   `seed_behavior.py`、`seed_comments.py`、`seed_food_views.py`（已有库升级再依次执行 `migrate_v2~v5.py`）；
+3. 用环境变量配置 `SECRET_KEY`、`DB_*` 后 `python serve.py` 启动；
+4. 对外暴露时建议前置 Nginx 反向代理（80/443 → 127.0.0.1:5000）并只开放 80/443 与 SSH；
+5. 上传的菜品图片在 `static/uploads/`，备份时连同数据库一起备份。
+
+> 本机演示环境说明：原 `MySQL80` 系统服务因 InnoDB 数据文件损坏无法启动，
+> 目前使用独立数据目录 `D:/nsx/mysql_local/data` 的本地实例（`root / 123456`）。
+> 开机后如 3306 端口未监听，需要先启动该实例再运行 `serve.py`。
 
 ## 测试账号
 

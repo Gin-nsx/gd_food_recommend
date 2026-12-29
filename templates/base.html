@@ -6,6 +6,7 @@
     <!-- CSRF 令牌：页面内的 fetch 会自动带上，普通表单会自动补隐藏域 -->
     <meta name="csrf-token" content="{{ csrf_token() }}">
     <title>{% block title %}广东美食推荐{% endblock %}</title>
+    <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='images/favicon.svg') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/theme.css') }}">
     <script src="{{ url_for('static', filename='js/echarts.min.js') }}"></script>
 </head>

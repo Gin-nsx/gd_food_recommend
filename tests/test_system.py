@@ -1996,6 +1996,25 @@ def cs01():
         _purge_user_ids([uid])
 
 
+@case('CS-06', '冷启动引导', '已有评分的老用户不再被首次引导打扰',
+      '新建 12 条评分的温启动用户（pref_onboarded=0、未填偏好），访问 /recommend',
+      '推荐页有个性化结果且不出现引导卡片；pref_onboarded 仍为 0 也可正常展示推荐')
+def cs06():
+    name = f'__t_w1{STAMP}'
+    uid = _new_tmp_user(name)
+    try:
+        sql_exec("""INSERT INTO ratings (user_id, food_id, score)
+                    SELECT %s, id, 4.5 FROM foods WHERE status='approved'
+                    ORDER BY id LIMIT 12""", (uid,))
+        body = html_of(mk(uid, name, 'user').get('/recommend'))
+        assert 'id="onboardingCard"' not in body, '温启动老用户仍被弹出首次引导'
+        assert 'name="pref_cuisines"' not in body
+        assert '为什么推荐' in body or 'who' in body or '为什么' in body, '未渲染个性化推荐卡片'
+        return True, '已有评分用户不展示引导卡片，直接进入个性化推荐'
+    finally:
+        _purge_user_ids([uid])
+
+
 @case('CS-02', '冷启动引导', '引导卡片保存偏好并入库',
       'POST /recommend/onboarding（action=save）提交含非法值与超量的菜系/口味',
       '仅保存前 3 个合法值，pref_onboarded=1，推荐页显示「偏好」画像条')

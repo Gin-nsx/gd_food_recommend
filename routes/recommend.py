@@ -705,15 +705,17 @@ def recommend_page():
     taste = get_taste_profile(user_id)
     prefs = get_user_prefs(user_id)
 
-    # 首次使用引导：普通用户、没设过偏好、也没点过保存/跳过
-    show_onboarding = (session.get('role') == 'user'
-                       and prefs.get('source') != 'explicit'
-                       and not prefs.get('onboarded'))
-
     # 带推荐理由的候选列表：在线默认用混合推荐（User-CF + Item-CF 加权融合）
     items, cf_profile = explain_candidates(user_id, top_n=REC_MAX, k_neighbors=5)
 
     is_cold_start = not items
+
+    # 首次使用引导：只给「真正的冷启动用户」看——
+    # 已经有评分、能算出个性化推荐的老用户（含 mock 用户与演示账号）不再被打扰
+    show_onboarding = (session.get('role') == 'user'
+                       and is_cold_start
+                       and prefs.get('source') != 'explicit'
+                       and not prefs.get('onboarded'))
     if items:
         food_ids = [it['food_id'] for it in items]
         safe_ids, taboo_tagged = apply_safety_filter(food_ids, safety_info)

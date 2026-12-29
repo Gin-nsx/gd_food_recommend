@@ -40,3 +40,6 @@ static/uploads/
 push-to-github.bat
 *.bundle
 accounts_export.csv
+
+# 本地临时产物（响应式检查截图、临时导出等）
+_tmp/
