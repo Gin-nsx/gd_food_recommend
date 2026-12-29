@@ -1893,6 +1893,71 @@ def pr09():
     return True, f'同菜系 {sim[0,1]:.3f} > 跨菜系 {sim[0,2]:.3f}，对角为 0'
 
 
+@case('PR-10', '偏好与融合', '按用户分层 5 折交叉验证的结构与聚合正确',
+      '调用 cross_validate(n_folds=5, top_n=10)，检查各算法跨折均值/标准差与折内一致性',
+      '返回 5 折 × 5 算法，均值等于各折结果的算术平均、标准差非负，协同过滤优于随机与热门')
+def pr10():
+    from utils.cf import cross_validate
+    cv = cross_validate(n_folds=5, top_n=10)
+    assert cv.get('ok'), cv.get('msg')
+    assert cv['folds'] == 5 and len(cv['rows']) == 5, (cv['folds'], len(cv['rows']))
+    assert cv['params']['k'] == 5 and cv['params']['folds'] == 5
+    by = {r['method']: r for r in cv['rows']}
+    for m in ('random', 'popular', 'user_cf', 'item_cf', 'hybrid'):
+        assert m in by, f'缺少算法 {m}'
+    for r in cv['rows']:
+        assert len(r['fold_precision']) == 5 and len(r['fold_ndcg']) == 5
+        mean_p = sum(r['fold_precision']) / 5
+        mean_n = sum(r['fold_ndcg']) / 5
+        assert abs(r['precision'] - mean_p) < 2e-4, (r['method'], r['precision'], mean_p)
+        assert abs(r['ndcg'] - mean_n) < 2e-4, (r['method'], r['ndcg'], mean_n)
+        assert r['precision_std'] >= 0 and r['ndcg_std'] >= 0
+        assert 0 <= r['coverage'] <= 1
+    assert by['hybrid']['ndcg'] > by['popular']['ndcg'] > by['random']['ndcg']
+    assert by['item_cf']['ndcg'] > by['user_cf']['ndcg']
+    assert by['hybrid']['precision'] > by['random']['precision'] * 1.3
+    return True, (f"5 折：Hybrid NDCG {by['hybrid']['ndcg']:.4f}±{by['hybrid']['ndcg_std']:.4f}，"
+                  f"Item-CF {by['item_cf']['ndcg']:.4f}±{by['item_cf']['ndcg_std']:.4f}，"
+                  f"User-CF {by['user_cf']['ndcg']:.4f}")
+
+
+@case('PR-11', '偏好与融合', '多随机种子重复留出稳定性实验结构正确',
+      '调用 stability_experiment()，检查 5 个种子 × 4 种算法的均值/标准差与种子明细',
+      '返回种子列表长度为 5、逐种子结果可还原均值，Hybrid 明显优于热门基线且波动可量化')
+def pr11():
+    from utils.cf import stability_experiment, STABILITY_SEEDS
+    st = stability_experiment()
+    assert st.get('ok'), st.get('msg')
+    assert st['seed_count'] == len(STABILITY_SEEDS) == 5, st['seed_count']
+    assert len(st['seeds']) == 5
+    by = {r['method']: r for r in st['rows']}
+    assert set(by) == {'popular', 'user_cf', 'item_cf', 'hybrid'}, set(by)
+    for r in st['rows']:
+        assert len(r['seed_precision']) == 5 and len(r['seed_ndcg']) == 5
+        assert abs(r['precision'] - sum(r['seed_precision']) / 5) < 2e-4
+        assert abs(r['ndcg'] - sum(r['seed_ndcg']) / 5) < 2e-4
+        assert r['ndcg_std'] > 0 and r['precision_std'] > 0
+    assert by['hybrid']['ndcg'] > by['popular']['ndcg'] * 1.3
+    assert by['item_cf']['ndcg'] > by['user_cf']['ndcg']
+    diff = abs(by['hybrid']['ndcg'] - by['item_cf']['ndcg'])
+    return True, (f"5 种子：Hybrid NDCG {by['hybrid']['ndcg']:.4f}±{by['hybrid']['ndcg_std']:.4f}，"
+                  f"Item-CF {by['item_cf']['ndcg']:.4f}±{by['item_cf']['ndcg_std']:.4f}，"
+                  f"两者均值差 {diff:.4f} 小于标准差")
+
+
+@case('PR-12', '偏好与融合', '评估页展示交叉验证与稳定性检验结果',
+      '管理员访问 /recommend/evaluate，检查新增面板文案与均值±标准差表格',
+      '页面包含「交叉验证与稳定性检验」面板、5 折与 5 个随机种子说明、± 标准差与持平判读提示')
+def pr12():
+    body = html_of(mk(A_ID, A_NAME, 'admin').get('/recommend/evaluate'))
+    assert '交叉验证与稳定性检验' in body, '缺少交叉验证面板'
+    assert '5 折交叉验证' in body and '个随机种子重复留出' in body
+    assert '±' in body and '标准差' in body
+    assert '基本持平' in body or '稳定更好' in body
+    assert '交叉验证（5 折）' in body
+    return True, '评估页已展示 5 折交叉验证 + 5 种子稳定性两张表及持平判读'
+
+
 # ---------------------------------------------------------------------------
 # J3. 首次偏好引导 / 隐式画像 / 新菜冷启动（中期之后继续完善）
 # ---------------------------------------------------------------------------

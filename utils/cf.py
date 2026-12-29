@@ -46,11 +46,12 @@ _EVAL_CACHE = {}
 _EVAL_TTL = 120.0
 
 
-def _cached(key, builder):
+def _cached(key, builder, ttl=None):
     import time
     now = time.time()
+    limit = _EVAL_TTL if ttl is None else float(ttl)
     hit = _EVAL_CACHE.get(key)
-    if hit and now - hit[0] < _EVAL_TTL:
+    if hit and now - hit[0] < limit:
         return hit[1]
     val = builder()
     _EVAL_CACHE[key] = (now, val)
@@ -755,6 +756,190 @@ def _run_experiments_impl(test_ratio, top_n, seed):
         'content_only': content_only,
         'train_total': len(triples) - len(test_pairs),
         'test_total': len(test_pairs),
+    }
+
+
+# --------------------------------------------------------------------------
+# 交叉验证与稳定性实验（论文「实验设计与结果分析」章节使用）
+# --------------------------------------------------------------------------
+
+# 交叉验证默认折数、以及参与稳定性检验的留出随机种子
+CV_FOLDS = 5
+STABILITY_SEEDS = (42, 7, 13, 2024, 99)
+_LONG_TTL = 600.0
+
+
+def _fixed_params(shrink, alpha, content_beta):
+    """把 None 解析成当前默认参数，便于页面与论文表格直接展示"""
+    return {
+        'shrink': SHRINK_LAMBDA if shrink is None else float(shrink),
+        'alpha': HYBRID_ALPHA if alpha is None else float(alpha),
+        'content_beta': CONTENT_BETA if content_beta is None else float(content_beta),
+    }
+
+
+def _agg_metrics(fold_rows):
+    """对多折 / 多种子结果按指标求均值与总体标准差"""
+    keys = ('precision', 'recall', 'ndcg', 'coverage')
+    out = {}
+    for k in keys:
+        vals = [float(r[k] or 0.0) for r in fold_rows]
+        out[k] = round(float(np.mean(vals)), 4) if vals else 0.0
+        out[k + '_std'] = round(float(np.std(vals)), 4) if vals else 0.0
+    return out
+
+
+def cross_validate(n_folds=CV_FOLDS, top_n=10, k_neighbors=5, shrink=None,
+                   alpha=None, content_beta=None, seed=42,
+                   methods=('random', 'popular', 'user_cf', 'item_cf', 'hybrid'),
+                   min_ratings=5):
+    """
+    按用户分层的 K 折交叉验证：
+      每个评分 >= min_ratings 的用户，其评分随机均匀分到 K 折里；
+      第 f 折作测试集、其余 K-1 折作训练集，轮流出评后汇总各折的
+      Precision@N / Recall@N / NDCG@N / 覆盖率（均值 ± 标准差）。
+
+    与单次留出法相比，每个样本都恰好被预测一次，结果更稳定；
+    参数取留出法选出的最优值（K=5、λ=20、α=0.2、β=0）。
+    """
+    key = ('cv', n_folds, top_n, k_neighbors, shrink, alpha, content_beta, seed,
+           tuple(methods), min_ratings)
+    return _cached(key, lambda: _cross_validate_impl(
+        n_folds, top_n, k_neighbors, shrink, alpha, content_beta, seed,
+        methods, min_ratings), ttl=_LONG_TTL)
+
+
+def _cross_validate_impl(n_folds, top_n, k_neighbors, shrink, alpha,
+                         content_beta, seed, methods, min_ratings):
+    triples = load_ratings()
+    if len(triples) < 10:
+        return {'ok': False, 'msg': '评分数据不足'}
+    full = RatingDataset.from_triples(triples)
+    n_users, n_items = full.R.shape
+
+    rng = np.random.default_rng(seed)
+    fold_of = np.full((n_users, n_items), -1, dtype=int)
+    for u in range(n_users):
+        idx = np.flatnonzero(full.M[u])
+        if len(idx) < min_ratings:
+            continue
+        perm = rng.permutation(idx)
+        fold_of[u, perm] = np.arange(len(perm)) % n_folds
+
+    fold_pairs = []
+    for fold in range(n_folds):
+        test_mask = fold_of == fold
+        if not test_mask.any():
+            continue
+        test_pairs = [(int(u), int(i), float(full.R[u, i]))
+                      for u, i in zip(*np.nonzero(test_mask))]
+        train_mask = full.M & ~test_mask
+        fold_pairs.append((train_mask, test_pairs))
+
+    if not fold_pairs:
+        return {'ok': False, 'msg': '评分数据太少，无法划分交叉验证折'}
+
+    rows = []
+    for method in methods:
+        fold_rows = []
+        for train_mask, test_pairs in fold_pairs:
+            train_ds = full.subset(train_mask)
+            r = evaluate_topn(train_ds, test_pairs, method, k_neighbors=k_neighbors,
+                              top_n=top_n, all_item_count=n_items, shrink=shrink,
+                              alpha=alpha, content_beta=content_beta)
+            fold_rows.append(r)
+        agg = _agg_metrics(fold_rows)
+        row = {
+            'method': method,
+            'method_name': METHOD_NAMES.get(method, method),
+            'folds': len(fold_rows),
+            'fold_precision': [r['precision'] for r in fold_rows],
+            'fold_ndcg': [r['ndcg'] for r in fold_rows],
+        }
+        row.update(agg)
+        rows.append(row)
+
+    params = _fixed_params(shrink, alpha, content_beta)
+    params.update({'k': k_neighbors, 'top_n': top_n, 'folds': len(fold_pairs)})
+    return {
+        'ok': True,
+        'folds': len(fold_pairs),
+        'top_n': top_n,
+        'params': params,
+        'rows': rows,
+        'user_total': n_users,
+        'item_total': n_items,
+        'rating_total': len(triples),
+    }
+
+
+def stability_experiment(seeds=STABILITY_SEEDS, test_ratio=0.2, top_n=10,
+                         k_neighbors=5, shrink=None, alpha=None,
+                         content_beta=None,
+                         methods=('popular', 'user_cf', 'item_cf', 'hybrid')):
+    """
+    多随机种子稳定性实验：
+      同一条按用户分层留出 20% 的评估流程，换用 seeds 中的多个随机种子
+      重复执行，观察各指标的均值与标准差，检验参数与结论是否依赖某次巧合划分。
+    """
+    key = ('stab', tuple(seeds), test_ratio, top_n, k_neighbors, shrink,
+           alpha, content_beta, tuple(methods))
+    return _cached(key, lambda: _stability_impl(
+        tuple(seeds), test_ratio, top_n, k_neighbors, shrink, alpha,
+        content_beta, tuple(methods)), ttl=_LONG_TTL)
+
+
+def _stability_impl(seeds, test_ratio, top_n, k_neighbors, shrink, alpha,
+                    content_beta, methods):
+    triples = load_ratings()
+    if len(triples) < 10:
+        return {'ok': False, 'msg': '评分数据不足'}
+    full = RatingDataset.from_triples(triples)
+    n_items = len(full.item_ids)
+
+    per_method = {m: [] for m in methods}
+    valid_seeds = []
+    for sd in seeds:
+        train_mask, test_pairs = split_per_user(full.R, full.M, test_ratio, sd)
+        if not test_pairs:
+            continue
+        valid_seeds.append(sd)
+        train_ds = full.subset(train_mask)
+        for m in methods:
+            r = evaluate_topn(train_ds, test_pairs, m, k_neighbors=k_neighbors,
+                              top_n=top_n, all_item_count=n_items, shrink=shrink,
+                              alpha=alpha, content_beta=content_beta)
+            per_method[m].append(r)
+
+    if not valid_seeds:
+        return {'ok': False, 'msg': '评分数据太少，无法划分测试集'}
+
+    rows = []
+    for m in methods:
+        got = per_method[m]
+        if not got:
+            continue
+        agg = _agg_metrics(got)
+        row = {
+            'method': m,
+            'method_name': METHOD_NAMES.get(m, m),
+            'seed_count': len(got),
+            'seed_precision': [r['precision'] for r in got],
+            'seed_ndcg': [r['ndcg'] for r in got],
+        }
+        row.update(agg)
+        rows.append(row)
+
+    params = _fixed_params(shrink, alpha, content_beta)
+    params.update({'k': k_neighbors, 'top_n': top_n, 'test_ratio': test_ratio})
+    return {
+        'ok': True,
+        'seeds': valid_seeds,
+        'seed_count': len(valid_seeds),
+        'top_n': top_n,
+        'params': params,
+        'rows': rows,
+        'rating_total': len(triples),
     }
 
 

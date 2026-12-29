@@ -847,7 +847,8 @@ def evaluate_page():
     if session.get('role') != 'admin':
         abort(403)
 
-    from utils.cf import evaluate_all, evaluate_mae_rmse, run_experiments
+    from utils.cf import (evaluate_all, evaluate_mae_rmse, run_experiments,
+                          cross_validate, stability_experiment)
 
     top_n = request.args.get('top_n', default=10, type=int)
     if top_n not in (5, 10, 20):
@@ -856,6 +857,16 @@ def evaluate_page():
     k_list = [5, 10, 20, 40]
     report = evaluate_all(top_n=top_n, k_list=k_list)
     exp = run_experiments(test_ratio=0.2, top_n=top_n)
+
+    # 交叉验证 + 多随机种子稳定性：固定留出法选出的最优参数，检验结论是否稳定
+    cv_params = {}
+    if exp.get('ok'):
+        cv_params = {'k_neighbors': exp['best_k'], 'shrink': exp['best_shrink'],
+                     'alpha': exp['best_alpha'], 'content_beta': exp['best_beta']}
+    else:
+        cv_params = {'k_neighbors': 5, 'shrink': 20.0, 'alpha': 0.2, 'content_beta': 0.0}
+    cv = cross_validate(top_n=top_n, **cv_params)
+    stab = stability_experiment(top_n=top_n, **cv_params)
 
     # 评分预测（回归）指标，用于和 Top-N 指标互相印证
     mae_rows = []
@@ -895,5 +906,7 @@ def evaluate_page():
         mae_rows=mae_rows,
         chart=chart,
         exp=exp,
+        cv=cv,
+        stab=stab,
         top_n=top_n,
     )
